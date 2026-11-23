@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Art } from "./Art.jsx";
 import { Atlas } from "./atlas/Atlas.jsx";
 import { BEYOND, EXPERTISE, NEXT, PIPELINE, PRINCIPLES, PROFILE, STAGES, stops } from "./content.js";
 
@@ -6,6 +7,20 @@ const allGroups = "All";
 const groups = [allGroups, ...new Set(STAGES.map(({ group }) => group))];
 const newestFirst = [...STAGES].reverse();
 const stageIds = new Set(STAGES.map(({ id }) => id));
+const photo = (file) => `${import.meta.env.BASE_URL}${file}`;
+
+function Portrait() {
+  return (
+    <figure className="portrait">
+      <picture>
+        <source media="(max-width: 57rem)" srcSet={photo("ethan-avatar.webp")} width="480" height="480" />
+        <img src={photo("ethan-portrait.webp")} width="640" height="800"
+          alt="Ethan Wang speaking on a panel, holding a microphone" fetchPriority="high" />
+      </picture>
+      <figcaption><span className="live-dot" aria-hidden="true" />{PROFILE.name} · {PROFILE.role}</figcaption>
+    </figure>
+  );
+}
 
 function Chips({ items, label }) {
   return (
@@ -18,12 +33,15 @@ function Chips({ items, label }) {
 function StageCard({ stage }) {
   const href = `#${stage.id}`;
   return (
-    <article className="article-card">
-      <p className="eyebrow">{stage.type} <span aria-hidden="true">·</span> {stage.when}</p>
-      <h3><a href={href}>{stage.org}</a></h3>
-      <p className="subtitle">{stage.role}</p>
-      <p>{stage.summary}</p>
-      <a className="text-link" href={href}>View stage<span className="sr-only"> — {stage.org}</span></a>
+    <article className="article-card has-art">
+      <a className="card-art" href={href} tabIndex={-1} aria-hidden="true"><Art name={stage.id} /></a>
+      <div className="card-body">
+        <p className="eyebrow">{stage.type} <span aria-hidden="true">·</span> {stage.when}</p>
+        <h3><a href={href}>{stage.org}</a></h3>
+        <p className="subtitle">{stage.role}</p>
+        <p>{stage.summary}</p>
+        <a className="text-link" href={href}>View stage<span className="sr-only"> — {stage.org}</span></a>
+      </div>
     </article>
   );
 }
@@ -46,12 +64,15 @@ export function HomePage() {
             <p className="intro">{PROFILE.summaryShort}</p>
             <div className="actions">
               <a className="button primary" href="#experience">View experience</a>
-              <a className="button secondary" href="#waypoints">Browse the route</a>
+              <a className="button secondary" href="#route">Browse the route</a>
             </div>
           </div>
-          <Atlas />
+          <Portrait />
         </div>
       </div>
+      <section className="route-band" id="route" aria-label="Career route map">
+        <Atlas />
+      </section>
       <section className="shell section" aria-labelledby="recent-title">
         <div className="section-title">
           <div><p className="eyebrow">Experience</p><h2 id="recent-title">Selected work</h2></div>
@@ -155,6 +176,7 @@ function StagePage({ id }) {
   return (
     <>
       <PageHeader section={`${stage.type} · ${stage.when}`} title={stage.org} intro={stage.summary} />
+      <figure className="stage-art"><Art name={stage.id} label={`Illustration for ${stage.org}: ${stage.flow}`} /></figure>
       <div className="stage-layout">
         <div className="prose">
           <p className="eyebrow">{stage.role}</p>
@@ -183,7 +205,7 @@ function PipelinePage() {
       <div className="topic-grid">
         {PIPELINE.steps.map((step, index) => (
           <article className="topic-card" key={step.id}>
-            <div className={`topic-art topic-art-flow topic-art-step-${index}`} aria-hidden="true" />
+            <div className="topic-art has-art"><Art name={step.id} /></div>
             <div className="topic-body">
               <p className="eyebrow">Step {String(index + 1).padStart(2, "0")}</p>
               <h2>{step.title}</h2><p>{step.description}</p>
@@ -204,7 +226,7 @@ function ExpertisePage() {
       <div className="topic-grid">
         {EXPERTISE.map((area, index) => (
           <article className="topic-card" key={area.id}>
-            <div className={`topic-art topic-art-grid topic-art-step-${index}`} aria-hidden="true" />
+            <div className="topic-art has-art"><Art name={area.id} /></div>
             <div className="topic-body">
               <p className="eyebrow">0{index + 1}</p>
               <h2>{area.title}</h2><p>{area.text}</p>
@@ -228,25 +250,25 @@ function BeyondPage() {
       <PageHeader section="Beyond work" title="Off the clock." intro={BEYOND.intro} />
       <div className="topic-grid">
         <article className="topic-card">
-          <div className="topic-art" aria-hidden="true" />
+          <div className="topic-art has-art"><Art name="photo" /></div>
           <div className="topic-body"><h2>Photography</h2><p>{BEYOND.photography}</p></div>
         </article>
         <article className="topic-card">
-          <div className="topic-art topic-art-ridge" aria-hidden="true" />
+          <div className="topic-art has-art"><Art name="walks" /></div>
           <div className="topic-body">
             <h2>Favorite walks</h2>
             <dl className="rows">{BEYOND.walks.map(([place, city]) => <div key={place}><dt>{place}</dt><dd>{city}</dd></div>)}</dl>
           </div>
         </article>
         <article className="topic-card">
-          <div className="topic-art topic-art-grid" aria-hidden="true" />
+          <div className="topic-art has-art"><Art name="reading" /></div>
           <div className="topic-body">
             <h2>Reading</h2>
             <dl className="rows">{BEYOND.reading.map(([book, author]) => <div key={book}><dt>{book}</dt><dd>{author}</dd></div>)}</dl>
           </div>
         </article>
         <article className="topic-card">
-          <div className="topic-art topic-art-flow" aria-hidden="true" />
+          <div className="topic-art has-art"><Art name="film" /></div>
           <div className="topic-body"><h2>Film & games</h2><p>{BEYOND.also}</p></div>
         </article>
       </div>
@@ -260,6 +282,7 @@ function AboutPage() {
       <PageHeader section="About" title={`${PROFILE.name}.`} intro={PROFILE.summary} />
       <div className="about-grid">
         <section className="panel">
+          <img className="about-avatar" src={photo("ethan-avatar.webp")} width="480" height="480" alt="Portrait of Ethan Wang" loading="lazy" />
           <h2>At a glance</h2>
           <dl>
             {PROFILE.stats.map(({ value, label }) => <div key={value}><dt>{value}</dt><dd>{label}</dd></div>)}

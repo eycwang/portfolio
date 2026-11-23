@@ -88,7 +88,8 @@ function Footer() {
 
 export function App() {
   const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash.slice(1));
-  const route = !hash || hash === "top" || hash === "waypoints" ? "home" : hash;
+  const homeAnchors = { waypoints: "route-index", route: "route" };
+  const route = !hash || hash === "top" || homeAnchors[hash] ? "home" : hash;
   const stop = stops.find(({ id }) => id === route);
   const [theme, setTheme] = useState(() => {
     const saved = readSetting(themeKey);
@@ -113,7 +114,7 @@ export function App() {
     if (lastRoute.current !== route) mainRef.current.focus({ preventScroll: true });
     lastRoute.current = route;
     const frame = requestAnimationFrame(() => {
-      if (hash === "waypoints") document.getElementById("route-index")?.scrollIntoView();
+      if (homeAnchors[hash]) document.getElementById(homeAnchors[hash])?.scrollIntoView();
       else window.scrollTo(0, 0);
     });
     return () => cancelAnimationFrame(frame);

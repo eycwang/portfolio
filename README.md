@@ -2,7 +2,7 @@
 
 Personal portfolio for Ethan Wang, Senior Software Engineer on AI Governance at TikTok. It's built with React and Vite on the "Field Notes" portfolio template.
 
-The homepage pairs the headline with an animated **career route map**. A particle swarm tours the waypoints (UC Davis → BugSwarm → Amazon internships → Music for Artists → Amazon Care → TikTok, then the rest of the site) and spells each waypoint's code when you select it.
+The homepage pairs the headline with Ethan's portrait, followed by a full-width animated **career route map**. A particle swarm tours the waypoints (UC Davis → BugSwarm → Amazon internships → Music for Artists → Amazon Care → TikTok, then the rest of the site) and spells each waypoint's code when you select it.
 
 ## Pages
 
@@ -35,6 +35,8 @@ npm run preview  # http://127.0.0.1:4175
 - `src/content.js`: all content (profile, career stages, expertise, principles, pipeline, beyond work) and the route-map waypoints.
 - `src/Pages.jsx`: the pages. `src/App.jsx`: header, navigation, theme, routing.
 - `src/atlas/`: the route map. `Atlas.jsx` handles controls and the tour; `swarm.js` holds the swarm, waypoint shapes and the letter glyphs used for waypoint codes.
+- `src/Art.jsx`: generated SVG illustrations (one per career stage, pipeline step, expertise area and beyond-work topic). They use the theme's CSS variables, so they follow Dark / Light automatically.
+- Photos: `public/ethan-portrait.webp` (hero) and `public/ethan-avatar.webp` (hero on small screens, About page).
 - `src/styles.css`: the template's themes and responsive layouts, followed by a short section of portfolio-specific additions built from the same tokens.
 
 Role details and the "est." figures come from Ethan's résumé, which labels them as estimates. The "Beyond work" details come from the persona notes' scenario section; confirm them with Ethan before publishing.
