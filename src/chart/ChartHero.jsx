@@ -115,7 +115,8 @@ export function ChartHero() {
 
   return (
     <section className="chart-hero" aria-labelledby="hero-title"
-      onPointerMove={(e) => engineRef.current?.setPointer(e.clientX, e.clientY)}
+      // only a pointer over the open chart chases the swarm: not one on a link or a button
+      onPointerMove={(e) => engineRef.current?.setPointer(e.target.closest("a, button") ? null : e.clientX, e.clientY)}
       onPointerLeave={() => engineRef.current?.setPointer(null)}>
       <div className="chart-stage" ref={stageRef}>
         <canvas ref={canvasRef} aria-hidden="true" />

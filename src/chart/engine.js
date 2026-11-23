@@ -135,7 +135,7 @@ export class ChartEngine {
     });
     this.buildRoute();
     this.measureObstacles(box);
-    this.holds = this.points.map((p) => this.holdFor(p));
+    this.holds = this.points.map((p, i) => this.holdFor(p, i));
     // as many agents as the chart has room for: 270-720 (420 on phones)
     const count = Math.round(Math.max(270, Math.min(this.narrow ? 420 : 720, this.width * this.height / 1650)));
     this.flock.resize(this.width, this.height, count, this.holds[0]);
@@ -205,8 +205,13 @@ export class ChartEngine {
   // phones get figures sized to the screen, so the icon stays legible
   shapeSize() { return this.narrow ? Math.max(34, Math.min(46, this.width * .1)) : 66 * this.scale; }
 
-  /** Where the swarm holds for a waypoint: the nearby spot with the most open space around it. */
-  holdFor(p) {
+  /**
+   * Where the swarm holds for waypoint `index`: an open spot close beside it. The figure (and
+   * its caption) never sits on its own waypoint, the headline or the controls; it would rather
+   * cover another waypoint (dimUnder fades that one while it holds) than form far away, so on
+   * a crowded chart it still reads as that stop's figure.
+   */
+  holdFor(p, index) {
     const W = this.width, H = this.height, S = this.scale;
     const size = this.shapeSize();
     const need = size * 1.25 + 14;
@@ -225,18 +230,23 @@ export class ChartEngine {
       }
       return best;
     };
-    const covers = (x, y) => {
-      const l = x - size * 1.08, r = x + size * 1.08, t = y - size * 1.08, b = y + size + 36 * S;
-      return this.obstacles.some((o) => o.l < r && l < o.r && o.t < b && t < o.b);
-    };
+    // obstacles 2i and 2i+1 are waypoint i's icon and label; the headline and controls come last
+    const own = (j) => j === index * 2 || j === index * 2 + 1 || j >= this.markers.length * 2;
     let pick = null, score = -Infinity;
-    for (const reach of [1.05, 1.4, 1.8, 2.3, 2.9, 3.6, 4.4]) {
-      for (let k = 0; k < 12; k += 1) {
-        const a = k / 12 * TAU + .2;
+    for (const reach of [1.05, 1.25, 1.45, 1.7, 2, 2.4, 2.9, 3.6, 4.4]) {
+      for (let k = 0; k < 16; k += 1) {
+        const a = k / 16 * TAU + .2;
         const x = p.x + Math.cos(a) * need * reach * 1.25, y = p.y + Math.sin(a) * need * reach;
         if (!fits(x, y)) continue;
-        // prefer close spots: a little penalty for reaching further out
-        const c = Math.min(clearance(x, y), need * 2.2) - reach * 4 - (covers(x, y) ? 1000 : 0);
+        // what the figure's box (caption included) would sit on
+        const l = x - size * 1.08, r = x + size * 1.08, t = y - size * 1.08, b = y + size + 36 * S;
+        let blocked = 0, covered = 0;
+        this.obstacles.forEach((o, j) => {
+          if (o.l < r && l < o.r && o.t < b && t < o.b) { if (own(j)) blocked += 1; else covered += 1; }
+        });
+        // open space counts, up to a point; then stay close, and cover as little as possible
+        const c = Math.min(clearance(x, y), need) - reach * need * .25 - covered * need * .6
+          - (reach > 2 ? need * 3 : 0) - blocked * need * 10;
         if (c > score) { score = c; pick = { x, y }; }
       }
     }
@@ -474,9 +484,12 @@ export class ChartEngine {
       lead = { x: W * (.5 + .38 * Math.sin(t * .0041)), y: mid + (fl - top) * .3 * Math.sin(t * .0097 + 1.3) };
     }
 
-    // the predator follows the pointer; in free flight it also roams by itself
+    // the predator follows the pointer; in free flight it also roams by itself. A pointer
+    // resting on a waypoint (or a waypoint in keyboard focus) is asking for that stop's
+    // figure, not chasing the swarm: on smaller charts the figure sits within the predator's
+    // reach of its waypoint, and would never form
     const P = this.predator;
-    if (this.pointer) { P.x += (this.pointer.x - P.x) * .4; P.y += (this.pointer.y - P.y) * .4; P.on = true; }
+    if (this.pointer && this.hover === null) { P.x += (this.pointer.x - P.x) * .4; P.y += (this.pointer.y - P.y) * .4; P.on = true; }
     else if (free && this.hover === null) {
       P.x += (W * (.5 + .56 * Math.sin(t * .0057 + 2.1)) - P.x) * .06;
       P.y += (mid + (fl - top) * .5 * Math.sin(t * .0139 + .4) - P.y) * .06;
