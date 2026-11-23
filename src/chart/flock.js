@@ -16,6 +16,15 @@ import { MOTION, breathe, sampleShape, shapeLength } from "./shapes.js";
 // A formed shape stays where it formed: it breathes, or (equalizer, waves) plays its own
 // motion, so its agents don't all drift one way.
 
+// Chevrons seated in a figure are drawn at a size that scales with it, and slots sit just
+// over one chevron apart, so an outline reads as a clean chain rather than a braided band.
+const figureLen = (size) => Math.min(4.8, Math.max(3, size / 15));
+// seated: within 2.2px of its slot, with some slack when the slot itself is moving (equalizer, waves)
+const isSeated = (form, s, x, y) => {
+  const tol = 2.2 + 2.5 * Math.hypot(form.svx[s], form.svy[s]);
+  return Math.abs(x - form.sx[s]) < tol && Math.abs(y - form.sy[s]) < tol;
+};
+
 const NEIGHBOR_R = 52;
 const NEIGHBOR_R2 = NEIGHBOR_R * NEIGHBOR_R;
 const EXCITE_R2 = 39 * 39;
@@ -67,7 +76,9 @@ export class Flock {
     this.slot.fill(-1);
     this.fw = 0;
     this.locked = false;
-    const count = Math.max(60, Math.min(Math.round(this.n * .62), Math.round(shapeLength(shape) * size / 3.2)));
+    this.settled = 0;
+    const spacing = figureLen(size) * 1.15;
+    const count = Math.max(40, Math.min(Math.round(this.n * .62), Math.round(shapeLength(shape) * size / spacing)));
     const points = sampleShape(shape, count);
     // direction of the outline at each slot, so formed agents point along the shape
     const tangents = points.map((p, k) => {
@@ -78,7 +89,7 @@ export class Flock {
     let ex = 0, ey = 0;
     for (const [px, py] of points) { ex = Math.max(ex, Math.abs(px)); ey = Math.max(ey, Math.abs(py)); }
     const f32 = () => new Float32Array(count);
-    this.form = { shape, cx, cy, size, ex: ex * size, ey: ey * size, dt: 0, points, tangents, sx: f32(), sy: f32(), svx: f32(), svy: f32(), tx: f32(), ty: f32(), placed: false };
+    this.form = { shape, cx, cy, size, ex: ex * size, ey: ey * size, age: 0, dt: 0, points, tangents, sx: f32(), sy: f32(), svx: f32(), svy: f32(), tx: f32(), ty: f32(), placed: false };
     // the agents nearest the shape take its slots, matched by angle so paths don't cross
     const order = Array.from({ length: this.n }, (_, i) => i)
       .sort((a, b) => ((this.x[a] - cx) ** 2 + (this.y[a] - cy) ** 2) - ((this.x[b] - cx) ** 2 + (this.y[b] - cy) ** 2))
@@ -116,6 +127,7 @@ export class Flock {
     this.form = null;
     this.fw = 0;
     this.locked = false;
+    this.settled = 0;
     this.slot.fill(-1);
   }
 
@@ -134,10 +146,9 @@ export class Flock {
     const EX = this.excite, EX2 = this.excite2;
     const form = this.form;
     this.justLocked = false;
-    if (form && this.fw < 1) {
-      this.fw = Math.min(1, this.fw + .022); // the shape fades in over ~0.75 s
-      if (this.fw >= 1 && !this.locked) { this.locked = true; this.justLocked = true; }
-    }
+    // the pull into the slots ramps up over ~0.75 s; the figure only counts as locked (its
+    // stop flashes, the caption shows) once most chevrons have actually reached their slot
+    if (form && this.fw < 1) this.fw = Math.min(1, this.fw + .022);
     const fw = form ? this.fw : 0;
     const { lead, travel, free, predator: P, avoid, floor } = ctx;
 
@@ -292,6 +303,19 @@ export class Flock {
       sumX += X[i]; sumY += Y[i]; ux += vx / sp; uy += vy / sp;
     }
     this.cx = sumX / n; this.cy = sumY / n;
+    if (form) {
+      form.age += 1;
+      let seated = 0, slotted = 0;
+      for (let i = 0; i < n; i += 1) {
+        const s = SL[i];
+        if (s < 0) continue;
+        slotted += 1;
+        if (isSeated(form, s, X[i], Y[i])) seated += 1;
+      }
+      this.settled = slotted ? seated / slotted : 0;
+      // locked once 88% are seated (or after ~4 s, if the pointer keeps scattering them)
+      if (!this.locked && this.fw >= 1 && (this.settled >= .88 || form.age > 240)) { this.locked = true; this.justLocked = true; }
+    }
     if (t % 15 === 0) {
       const phi = Math.hypot(ux, uy) / n;
       this.order = this.order ? this.order + (phi - this.order) * .5 : phi;
@@ -304,8 +328,8 @@ export class Flock {
   draw(g, colors, sizeScale = 1) {
     const { n, x: X, y: Y, hx: HX, hy: HY, z: Z, slot: SL, vx: VX, vy: VY, excite: EX, turn: TR } = this;
     const form = this.form, fw = this.fw;
-    const chevron = (i, ox = 0, oy = 0, fixed = 0) => {
-      const len = fixed || (2.2 + Z[i] * 6.6) * sizeScale, wid = len * .5;
+    const chevron = (i, ox = 0, oy = 0, fixed = 0, spread = .5) => {
+      const len = fixed || (2.2 + Z[i] * 6.6) * sizeScale, wid = len * spread;
       let hx = HX[i], hy = HY[i];
       const hl = Math.hypot(hx, hy) || 1;
       hx /= hl; hy /= hl;
@@ -314,31 +338,31 @@ export class Flock {
       g.lineTo(bx + hx * len * .5, by + hy * len * .5);
       g.lineTo(bx - hx * len * .5 + hy * wid, by - hy * len * .5 - hx * wid);
     };
-    g.save();
-    g.lineCap = "round";
-    g.lineJoin = "round";
-    // ground shadows, offset by each agent's height above the chart
-    g.strokeStyle = colors.shade;
-    g.lineWidth = 1.7;
-    g.beginPath();
     const held = form && fw > .6;
-    // chevrons in a figure scale with it, so a small figure is still a clean outline
-    const formedLen = form ? Math.min(5.6, Math.max(3, form.size / 13)) : 0;
-    const formed = (i) => held && SL[i] >= 0;
-    // while a figure is held, chevrons passing through its clear zone are drawn faint
-    const faint = new Uint8Array(n);
+    const seatLen = form ? figureLen(form.size) : 0;
+    // while a figure is held: chevrons seated in their slot are drawn as its crisp outline
+    // (one still flying in looks like any other chevron), and chevrons passing through the
+    // figure's clear zone are drawn faint
+    const seated = new Uint8Array(n), faint = new Uint8Array(n);
     if (held) {
       for (let i = 0; i < n; i += 1) {
-        if (SL[i] >= 0) continue;
+        const s = SL[i];
+        if (s >= 0) {
+          if (isSeated(form, s, X[i], Y[i])) seated[i] = 1;
+          continue;
+        }
         const dx = X[i] - form.cx, dy = Y[i] - form.cy;
         if (Math.hypot(dx / (form.ex + 16), dy / (dy < 0 ? form.ey + 16 : form.ey + 46)) < 1.05) faint[i] = 1;
       }
     }
-    for (let i = 0; i < n; i += 1) {
-      if (faint[i]) continue;
-      const inFigure = form && SL[i] >= 0, lift = inFigure ? 1 - .85 * fw : 1;
-      chevron(i, (1.5 + Z[i] * 9) * lift, (2 + Z[i] * 13) * lift, inFigure && held ? formedLen : 0);
-    }
+    g.save();
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    // ground shadows, offset by each agent's height above the chart (a seated figure has none)
+    g.strokeStyle = colors.shade;
+    g.lineWidth = 1.7;
+    g.beginPath();
+    for (let i = 0; i < n; i += 1) if (!seated[i] && !faint[i]) chevron(i, 1.5 + Z[i] * 9, 2 + Z[i] * 13);
     g.stroke();
     // faint speed streaks behind fast agents
     g.strokeStyle = colors.particle;
@@ -346,8 +370,7 @@ export class Flock {
     g.globalAlpha = .2;
     g.beginPath();
     for (let i = 0; i < n; i += 1) {
-      if (SL[i] >= 0 && fw > .5) continue;
-      if (VX[i] * VX[i] + VY[i] * VY[i] < 9) continue;
+      if (seated[i] || VX[i] * VX[i] + VY[i] * VY[i] < 9) continue;
       g.moveTo(X[i] - VX[i] * .8, Y[i] - VY[i] * .8);
       g.lineTo(X[i] - VX[i] * 4.2, Y[i] - VY[i] * 4.2);
     }
@@ -362,7 +385,7 @@ export class Flock {
       for (const ink of [0, 1]) {
         g.strokeStyle = ink ? colors.signal : colors.particle;
         g.beginPath();
-        for (let i = layer; i < n; i += 3) if (!formed(i) && !faint[i] && (accent(i) ? 1 : 0) === ink) chevron(i);
+        for (let i = layer; i < n; i += 3) if (!seated[i] && !faint[i] && (accent(i) ? 1 : 0) === ink) chevron(i);
         g.stroke();
       }
     }
@@ -373,25 +396,13 @@ export class Flock {
       g.beginPath();
       for (let i = 0; i < n; i += 1) if (faint[i]) chevron(i);
       g.stroke();
+      // the figure itself: slim chevrons in one even, bright stroke
       g.globalAlpha = .55 + .45 * fw;
-      g.lineWidth = formedLen > 4.5 ? 1.5 : 1.2;
+      g.lineWidth = seatLen > 4 ? 1.3 : 1.1;
       g.strokeStyle = colors.particle;
       g.beginPath();
-      for (let i = 0; i < n; i += 1) if (formed(i)) chevron(i, 0, 0, formedLen);
+      for (let i = 0; i < n; i += 1) if (seated[i]) chevron(i, 0, 0, seatLen, .34);
       g.stroke();
-    }
-    // a glint sweeps across a formed shape
-    if (form && fw > .6) {
-      g.globalAlpha = .9;
-      g.fillStyle = colors.light;
-      g.beginPath();
-      for (let i = 0; i < n; i += 1) {
-        if (SL[i] < 0) continue;
-        const v = Math.sin((X[i] * .9 + Y[i] * .45) * .028 - this.t * .11 + (i % 7) * .4);
-        const r = formedLen * .4;
-        if (v > .975) { g.moveTo(X[i] + r, Y[i]); g.arc(X[i], Y[i], r, 0, Math.PI * 2); }
-      }
-      g.fill();
     }
     g.restore();
   }

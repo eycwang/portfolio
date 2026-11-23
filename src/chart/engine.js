@@ -621,7 +621,7 @@ export class ChartEngine {
     this.flock.draw(ink, c, this.narrow ? .85 : 1);
 
     // name the shape in the hold
-    if (this.flock.form && this.active !== null && this.flock.fw > .6) {
+    if (this.flock.form && this.active !== null && this.flock.locked) {
       const f = this.flock.form;
       ink.save();
       ink.font = `700 ${Math.max(10, 11.5 * S)}px "Barlow Condensed", sans-serif`;
