@@ -305,7 +305,31 @@ details .chips { margin-top: .75rem; }
 .contact-panel { max-width: 45rem; }
 .contact-handle { display: block; margin-top: .45rem; color: var(--ink); font: 200 clamp(1.8rem, 4.6vw, 3rem)/1.1 var(--display); text-decoration: none; overflow-wrap: anywhere; }
 .contact-handle:hover { color: var(--signal); }
-.about-avatar { display: block; width: 5.5rem; height: 5.5rem; margin-bottom: 1rem; border: 2px solid var(--edge); border-radius: 50%; object-fit: cover; }
+.about-portrait { margin: 0 0 1.3rem; aspect-ratio: 4 / 3; border: 1px solid var(--edge); border-radius: .7rem; overflow: clip; background: var(--soft); }
+.about-portrait img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; }
+
+/* ---- photos: Beyond work ------------------------------------------------------------------------------------ */
+.beyond-hero { position: relative; isolation: isolate; }
+.beyond-sky { position: absolute; z-index: -1; top: calc(-1 * clamp(2.5rem, 6vw, 5rem)); right: 0; bottom: -1px; width: min(64%, 54rem); overflow: hidden; }
+.beyond-sky img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 64%; }
+.beyond-sky::after { content: ""; position: absolute; inset: -2px; background: linear-gradient(90deg, var(--body) 0%, var(--body) 4%, color-mix(in srgb, var(--body) 62%, transparent) 34%, color-mix(in srgb, var(--body) 12%, transparent) 72%), linear-gradient(270deg, var(--body) 0%, transparent 16%), linear-gradient(0deg, var(--body) 0%, transparent 42%); }
+.sky-day, :root[data-theme="light"] .sky-dusk { display: none; }
+:root[data-theme="light"] .sky-day { display: block; }
+:root[data-theme="contrast"] .beyond-sky img { filter: grayscale(1) contrast(1.1) brightness(.55); }
+.beyond-hero .page-heading h1, .beyond-hero .intro { text-shadow: 0 1px 18px var(--body), 0 0 4px var(--body); }
+.topic-art.topic-photos { display: grid; grid-template-rows: minmax(0, 1fr); height: clamp(10rem, 20vw, 15rem); overflow: clip; background: var(--edge); }
+.topic-photos.is-pair { grid-template-columns: 1.3fr 1fr; gap: 1px; }
+.topic-photos figure { position: relative; min-width: 0; margin: 0; overflow: clip; background: var(--soft); }
+.topic-photos img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .6s ease; }
+.topic-card:hover .topic-photos img { transform: scale(1.03); }
+.topic-photos figcaption { position: absolute; right: .45rem; bottom: .45rem; max-width: calc(100% - .9rem); padding: .14rem .55rem; border-radius: 999px; background: rgba(5, 13, 28, .7); color: #eef3fb; font: 600 .72rem/1.4 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topic-photos figcaption a { color: inherit; text-decoration: none; }
+.topic-photos figcaption a:hover { text-decoration: underline; }
+.photo-credits { margin-top: 2.6rem; padding-top: 1.2rem; border-top: 1px solid var(--edge); color: var(--muted); font-size: .86rem; line-height: 1.5; }
+.page .photo-credits h2 { color: var(--ink); font: 700 .86rem/1.4 var(--label); letter-spacing: .12em; text-transform: uppercase; }
+.photo-credits ul { display: grid; gap: .25rem; margin: .5rem 0 0; padding: 0; list-style: none; }
+.photo-credits a { color: inherit; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 2px; }
+.photo-credits a:hover { color: var(--signal); text-decoration-color: currentColor; }
 
 /* ---- responsive ------------------------------------------------------------------------------------------------- */
 @media (max-width: 80rem) {
@@ -356,6 +380,9 @@ details .chips { margin-top: .75rem; }
   .footer-grid { grid-template-columns: 1fr; }
   .topic-grid, .about-grid { grid-template-columns: 1fr; }
   .shell { width: calc(100% - 2rem); }
+  .beyond-sky { left: -1rem; right: -1rem; bottom: auto; width: auto; height: 16rem; }
+  .beyond-sky::after { background: linear-gradient(0deg, var(--body) 2%, color-mix(in srgb, var(--body) 35%, transparent) 50%, transparent 80%); }
+  .beyond-hero .page-heading { padding-top: 8.5rem; }
 }
 @media (max-width: 33rem) {
   .article-grid { grid-template-columns: 1fr; }

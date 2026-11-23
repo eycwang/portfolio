@@ -37,7 +37,7 @@ The hold spot for each shape is chosen automatically: the nearby position with t
 | `#davis` `#research` `#intern` `#music` `#care` `#tiktok` | One page per career stage: role, what was built, stack |
 | `#pipeline` | The AI governance pipeline, step by step (illustrative) |
 | `#expertise` | Four areas with the full toolkit, plus principles |
-| `#beyond` | Photography, favorite walks, reading, film & games |
+| `#beyond` | Photography, favorite walks, reading, film & games, over a Seattle skyline, with photo credits |
 | `#about` | Summary, key numbers, principles, LinkedIn |
 | `#contact` | LinkedIn |
 
@@ -60,7 +60,7 @@ npm run preview  # http://127.0.0.1:4175
 - `src/chart/`: the career chart. `ChartHero.jsx` holds the waypoints, headline and controls; `engine.js` draws the chart and runs the route and pulses; `flock.js` is the swarm; `shapes.js` holds the outlines the swarm combines into and how the moving ones (equalizer, waves) play while they hold.
 - `src/Pages.jsx`: the pages. `src/App.jsx`: header, route-line nav, themes, routing.
 - `src/Art.jsx`: generated SVG illustrations (one per career stage, pipeline step, expertise area and beyond-work topic). They use the theme's CSS variables, so they follow every theme automatically.
-- Photos: `public/ethan-avatar.webp` (hero intro, About page). `public/ethan-portrait.webp` is not currently used.
+- Photos: `public/ethan-avatar.webp` (hero intro) and `public/ethan-portrait.webp` (About page) are Ethan's own. `public/beyond/` holds openly licensed stand-in photos from Wikimedia Commons for the Beyond work page (Seattle skyline backdrop, street photography, Discovery Park, a programming bookshelf, Dota 2 at The International in Seattle). Their credits and licenses live in `BEYOND.photos` in `src/content.js` and are shown on the page. CC BY and CC BY-SA photos must keep their credit. To use Ethan's own shots, replace the files and update or remove the credits.
 - `src/styles.css`: theme tokens (dark / light / contrast), header, chart hero and all page styles.
 
 Role details and the "est." figures come from Ethan's résumé, which labels them as estimates. The "Beyond work" details come from the persona notes' scenario section; confirm them with Ethan before publishing.

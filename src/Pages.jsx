@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { Art } from "./Art.jsx";
 import { ChartHero } from "./chart/ChartHero.jsx";
-import { BEYOND, EXPERTISE, NEXT, PIPELINE, PRINCIPLES, PROFILE, STAGES, stops } from "./content.js";
+import { BEYOND, EXPERTISE, LICENSES, NEXT, PIPELINE, PRINCIPLES, PROFILE, STAGES, stops } from "./content.js";
 
 const allGroups = "All";
 const groups = [allGroups, ...new Set(STAGES.map(({ group }) => group))];
 const newestFirst = [...STAGES].reverse();
 const stageIds = new Set(STAGES.map(({ id }) => id));
-const photo = (file) => `${import.meta.env.BASE_URL}${file}`; // About page avatar
+const photo = (file) => `${import.meta.env.BASE_URL}${file}`; // files in public/
 
 function Chips({ items, label }) {
   return (
@@ -209,34 +209,67 @@ function ExpertisePage() {
   );
 }
 
+/** One or more photos in a card's banner, each with a small credit on it. */
+function Photos({ items }) {
+  return (
+    <div className={`topic-art topic-photos${items.length > 1 ? " is-pair" : ""}`}>
+      {items.map(({ src, alt, position, credit }) => (
+        <figure key={src}>
+          <img src={photo(src)} alt={alt} loading="lazy" decoding="async" style={position ? { objectPosition: position } : undefined} />
+          <figcaption><a href={credit.href} target="_blank" rel="noopener">{credit.by}</a> · {credit.license}</figcaption>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
 function BeyondPage() {
+  const { skyline, photography, walks, reading, games } = BEYOND.photos;
+  const credits = [...skyline.credits, ...[photography, walks, reading, games].flat().map(({ credit }) => credit)];
   return (
     <>
-      <PageHeader section="Beyond work" title="Off the clock." intro={BEYOND.intro} />
+      <div className="beyond-hero">
+        <div className="beyond-sky" role="img" aria-label={skyline.alt}>
+          <img className="sky-dusk" src={photo(skyline.dusk)} alt="" decoding="async" />
+          <img className="sky-day" src={photo(skyline.day)} alt="" loading="lazy" decoding="async" />
+        </div>
+        <PageHeader section="Beyond work" title="Off the clock." intro={BEYOND.intro} />
+      </div>
       <div className="topic-grid">
         <article className="topic-card">
-          <div className="topic-art has-art"><Art name="photo" /></div>
+          <Photos items={photography} />
           <div className="topic-body"><h2>Photography</h2><p>{BEYOND.photography}</p></div>
         </article>
         <article className="topic-card">
-          <div className="topic-art has-art"><Art name="walks" /></div>
+          <Photos items={walks} />
           <div className="topic-body">
             <h2>Favorite walks</h2>
             <dl className="rows">{BEYOND.walks.map(([place, city]) => <div key={place}><dt>{place}</dt><dd>{city}</dd></div>)}</dl>
           </div>
         </article>
         <article className="topic-card">
-          <div className="topic-art has-art"><Art name="reading" /></div>
+          <Photos items={reading} />
           <div className="topic-body">
             <h2>Reading</h2>
             <dl className="rows">{BEYOND.reading.map(([book, author]) => <div key={book}><dt>{book}</dt><dd>{author}</dd></div>)}</dl>
           </div>
         </article>
         <article className="topic-card">
-          <div className="topic-art has-art"><Art name="film" /></div>
+          <Photos items={games} />
           <div className="topic-body"><h2>Film & games</h2><p>{BEYOND.also}</p></div>
         </article>
       </div>
+      <section className="photo-credits" aria-labelledby="photo-credits-title">
+        <h2 id="photo-credits-title">Photo credits</h2>
+        <ul>
+          {credits.map(({ what, by, license, href }) => (
+            <li key={href}>
+              <a href={href} target="_blank" rel="noopener">{what}</a> by {by},{" "}
+              <a href={LICENSES[license]} target="_blank" rel="noopener">{license}</a>, via Wikimedia Commons
+            </li>
+          ))}
+        </ul>
+      </section>
     </>
   );
 }
@@ -247,7 +280,9 @@ function AboutPage() {
       <PageHeader section="About" title={`${PROFILE.name}.`} intro={PROFILE.summary} />
       <div className="about-grid">
         <section className="panel">
-          <img className="about-avatar" src={photo("ethan-avatar.webp")} width="480" height="480" alt="Portrait of Ethan Wang" loading="lazy" />
+          <figure className="about-portrait">
+            <img src={photo("ethan-portrait.webp")} width="640" height="800" alt="Ethan Wang speaking into a microphone on a panel" loading="lazy" decoding="async" />
+          </figure>
           <h2>At a glance</h2>
           <dl>
             {PROFILE.stats.map(({ value, label }) => <div key={value}><dt>{value}</dt><dd>{label}</dd></div>)}

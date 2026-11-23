@@ -201,7 +201,48 @@ export const BEYOND = {
     ["Designing Data-Intensive Applications", "Martin Kleppmann"],
     ["Project Hail Mary", "Andy Weir"],
   ],
-  also: "Favorite film: Interstellar. Favorite game: Civilization VI.",
+  also: "Favorite film: Interstellar. Games: Civilization VI and Dota 2.",
+  // Openly licensed photos from Wikimedia Commons (in public/beyond/), credited on the page.
+  // They are stand-ins: swap in Ethan's own shots by replacing the files and the credits.
+  photos: {
+    skyline: {
+      dusk: "beyond/seattle-dusk.webp", day: "beyond/seattle-day.webp",
+      alt: "The Seattle skyline and the Space Needle from Kerry Park",
+      credits: [
+        { what: "Seattle at dusk", by: "Ganapathy Kumar", license: "CC0", href: "https://commons.wikimedia.org/wiki/File:Seattle_skyline_at_night_(Unsplash).jpg" },
+        { what: "Seattle by day", by: "Daniel Schwen", license: "CC BY-SA 4.0", href: "https://commons.wikimedia.org/wiki/File:Seattle_4.jpg" },
+      ],
+    },
+    photography: [{
+      src: "beyond/street.webp", alt: "A woman walks past an ornate brick building through bands of late sun and shadow, Amsterdam", position: "50% 60%",
+      credit: { what: "Street, Amsterdam", by: "Fons Heijnsbroek", license: "CC0", href: "https://commons.wikimedia.org/wiki/File:Amsterdam_photo,_Amsterdam_School_architecture_in_free_download;_people_are_walking_over_the_sidewalk_along_the_Amrath_hotel_building_with_ornaments._Fons_Heijnsbroek,_street_photography,_The_Netherlands_in_high_resolution;_free_image.tif" },
+    }],
+    walks: [{
+      src: "beyond/discovery-park.webp", alt: "West Point Lighthouse on the beach at Discovery Park, Seattle", position: "50% 62%",
+      credit: { what: "West Point Lighthouse, Discovery Park", by: "Cody Logan", license: "CC BY-SA 4.0", href: "https://commons.wikimedia.org/wiki/File:West_Point_Light,_May_2011.jpg" },
+    }],
+    reading: [{
+      src: "beyond/dev-books.webp", alt: "Shelves full of programming books", position: "50% 30%",
+      credit: { what: "Programming bookshelf", by: "Klapi", license: "CC BY-SA 4.0", href: "https://commons.wikimedia.org/wiki/File:FOSDEM_2015_Perl_bookshelf.jpg" },
+    }],
+    games: [
+      {
+        src: "beyond/dota-ti7.webp", alt: "A Dota 2 match on the giant screen above the stage at The International 2017, KeyArena, Seattle", position: "50% 22%",
+        credit: { what: "Dota 2 at TI7, KeyArena", by: "Kevin Tao", license: "CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:OG_vs_TNC_at_TI7,_in_Key_Arena.jpg" },
+      },
+      {
+        src: "beyond/dota-keyarena.webp", alt: "A packed KeyArena watching a Dota 2 match at The International", position: "40% 40%",
+        credit: { what: "The International at KeyArena", by: "Dota 2 The International (Valve)", license: "CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:The_International_at_KeyArena.jpg" },
+      },
+    ],
+  },
+};
+
+// Creative Commons license deeds, linked from each photo credit.
+export const LICENSES = {
+  "CC0": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "CC BY 2.0": "https://creativecommons.org/licenses/by/2.0/",
+  "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
 };
 
 // Waypoints on the chart. The career runs in order, then the rest of the site.
