@@ -1,300 +1,358 @@
-import { sampleShape, shapeLength } from "./shapes.js";
+import { MOTION, breathe, sampleShape, shapeLength } from "./shapes.js";
 
-// A flock of chevron agents ("^") steered by three classic boid rules plus goals:
-//   separation  — steer away from flockmates that are too close
-//   alignment   — steer toward the average heading of nearby flockmates
-//   cohesion    — steer toward the centre of nearby flockmates
-//   goal        — seek the lead pulse / pointer, or *arrive* at a formation slot
-// Light pulses travelling the route sweep nearby agents along the route direction.
+// A flock of chevron agents, simulated in fixed 1/60 s steps (all rates below are per step).
+//
+// How agents interact
+//  - neighbours within 52px: strong velocity matching (alignment), a very faint pull to
+//    their centre (cohesion), and spacing that only acts inside an agent's own depth
+//    layer (three layers), each agent keeping its own personal distance (15–29px)
+//  - a smooth "wind" field drifts the whole flock instead of per-agent jitter
+//  - excitement ripples: an excited agent excites its neighbours (then rests for a while),
+//    so waves run through the flock; excited agents swerve and are drawn in the accent
+//  - a predator (the pointer, or a roaming one in free flight) scatters agents near it,
+//    and dents a formed shape, which closes again behind it
+// Speed: every agent has its own cruising speed and eases toward it, between a floor and
+// a ceiling. Agents in a formation may sprint to their slot, then point along the shape.
+// A formed shape stays where it formed: it breathes, or (equalizer, waves) plays its own
+// motion, so its agents don't all drift one way.
 
-const TAU = Math.PI * 2;
-const NEIGHBOR_CAP = 24; // only the first few neighbours count — keeps 720 agents cheap
+const NEIGHBOR_R = 52;
+const NEIGHBOR_R2 = NEIGHBOR_R * NEIGHBOR_R;
+const EXCITE_R2 = 39 * 39;
+const PREDATOR_R = 140;
 
 export class Flock {
   constructor() {
     this.n = 0;
     this.width = this.height = 0;
-    this.scale = 1;
     this.form = null;
-    this.aligned = 0;
+    this.fw = 0; // formation weight: ramps 0 → 1 as a shape locks in
+    this.order = 0; // polarisation: how strongly all headings agree (0..1)
+    this.t = 0;
   }
 
-  resize(width, height, count, scale) {
-    const fresh = count !== this.n;
+  resize(width, height, count, at) {
     this.width = width;
     this.height = height;
-    this.scale = scale;
-    // tuning, in pixels and pixels/second at the current chart scale
-    this.perception = 30 * scale;
-    this.separation = 11 * scale;
-    this.maxSpeed = 136 * scale;
-    this.minSpeed = 40 * scale;
-    this.maxForce = 340 * scale;
-    this.size = Math.max(3.1, 4.4 * scale);
-    if (fresh) this.seed(count);
-    this.cell = this.perception;
-    this.cols = Math.ceil(width / this.cell) + 1;
-    this.rows = Math.ceil(height / this.cell) + 1;
+    if (count !== this.n) this.seed(count, at);
+    this.cols = Math.ceil(width / NEIGHBOR_R) + 2;
+    this.rows = Math.ceil(height / NEIGHBOR_R) + 2;
     this.heads = new Int32Array(this.cols * this.rows);
+  }
+
+  seed(count, at = { x: this.width * .1, y: this.height * .4 }) {
+    this.n = count;
+    const f32 = () => new Float32Array(count);
+    Object.assign(this, {
+      x: f32(), y: f32(), vx: f32(), vy: f32(), fx: f32(), fy: f32(), hx: f32(), hy: f32(),
+      z: f32(), excite: f32(), excite2: f32(), rest: f32(), turn: f32(), pref: f32(),
+    });
+    this.slot = new Int32Array(count).fill(-1);
+    this.next = new Int32Array(count);
+    for (let i = 0; i < count; i += 1) {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 60;
+      this.x[i] = at.x + Math.cos(a) * r;
+      this.y[i] = at.y + Math.sin(a) * r;
+      this.vx[i] = Math.cos(a) * .4;
+      this.vy[i] = Math.sin(a) * .4;
+      this.hx[i] = 1;
+      this.z[i] = .3 + .2 * (i % 3);
+      this.pref[i] = 2.3 + 1.3 * Math.random(); // personal cruising speed, px per step
+    }
     if (this.form) this.setFormation(this.form.shape, this.form.cx, this.form.cy, this.form.size);
   }
 
-  seed(count) {
-    this.n = count;
-    const make = () => new Float32Array(count);
-    this.x = make(); this.y = make(); this.vx = make(); this.vy = make();
-    this.heading = make(); this.flash = make(); this.phase = make(); this.reach = make();
-    this.slot = new Int32Array(count).fill(-1);
-    this.tone = new Uint8Array(count);
-    this.next = new Int32Array(count);
-    for (let i = 0; i < count; i += 1) {
-      const a = Math.random() * TAU;
-      const r = Math.sqrt(Math.random()) * 140 * this.scale;
-      this.x[i] = this.width * .2 + Math.cos(a) * r;
-      this.y[i] = this.height * .32 + Math.sin(a) * r * .7;
-      this.heading[i] = Math.random() * TAU;
-      this.vx[i] = Math.cos(this.heading[i]) * this.minSpeed;
-      this.vy[i] = Math.sin(this.heading[i]) * this.minSpeed;
-      this.phase[i] = Math.random() * TAU;
-      this.reach[i] = Math.sqrt(Math.random());
-      // 0 bright, 1 mid, 2 dim (depth) — 3 accent
-      const k = Math.random();
-      this.tone[i] = k < .14 ? 3 : k < .58 ? 0 : k < .84 ? 1 : 2;
-    }
-  }
-
-  /** Combine: the agents nearest the target take evenly spaced slots on the shape outline. */
+  // ---- formations ------------------------------------------------------------------------
   setFormation(shape, cx, cy, size) {
     this.slot.fill(-1);
-    // one slot every ~3.4px of outline: dense enough to read, loose enough to settle
+    this.fw = 0;
+    this.locked = false;
     const count = Math.max(60, Math.min(Math.round(this.n * .62), Math.round(shapeLength(shape) * size / 3.2)));
     const points = sampleShape(shape, count);
-    this.form = { shape, cx, cy, size, rot: 0, points, sx: new Float32Array(count), sy: new Float32Array(count), vx: 0, vy: 0 };
-    // pick the nearest agents, then match agents to slots by angle so paths don't cross
+    // direction of the outline at each slot, so formed agents point along the shape
+    const tangents = points.map((p, k) => {
+      const a = points[Math.max(0, k - 1)], b = points[Math.min(count - 1, k + 1)];
+      const dx = b[0] - a[0], dy = b[1] - a[1], m = Math.hypot(dx, dy);
+      return !m || m > .3 ? [1, 0] : [dx / m, dy / m];
+    });
+    const f32 = () => new Float32Array(count);
+    this.form = { shape, cx, cy, size, dt: 0, points, tangents, sx: f32(), sy: f32(), svx: f32(), svy: f32(), tx: f32(), ty: f32(), placed: false };
+    // the agents nearest the shape take its slots, matched by angle so paths don't cross
     const order = Array.from({ length: this.n }, (_, i) => i)
       .sort((a, b) => ((this.x[a] - cx) ** 2 + (this.y[a] - cy) ** 2) - ((this.x[b] - cx) ** 2 + (this.y[b] - cy) ** 2))
       .slice(0, count)
       .sort((a, b) => Math.atan2(this.y[a] - cy, this.x[a] - cx) - Math.atan2(this.y[b] - cy, this.x[b] - cx));
-    const slots = points.map((p, k) => k)
-      .sort((a, b) => Math.atan2(points[a][1], points[a][0]) - Math.atan2(points[b][1], points[b][0]));
+    const slots = points.map((_, k) => k).sort((a, b) => Math.atan2(points[a][1], points[a][0]) - Math.atan2(points[b][1], points[b][0]));
     order.forEach((agent, k) => { this.slot[agent] = slots[k]; });
     this.placeFormation(cx, cy, 0);
   }
 
-  /** Move the formed shape (the holding pattern) without re-assigning slots. */
-  placeFormation(cx, cy, rot, dt = 0) {
+  /** Put the shape's slots where they are `dt` steps after it formed. */
+  placeFormation(cx, cy, dt = 0) {
     const f = this.form;
     if (!f) return;
-    // the shape's own velocity, fed forward so agents ride the moving shape without lagging
-    if (dt) { f.vx = (cx - f.cx) / dt; f.vy = (cy - f.cy) / dt; }
-    f.cx = cx; f.cy = cy; f.rot = rot;
-    const c = Math.cos(rot), s = Math.sin(rot);
+    f.cx = cx; f.cy = cy; f.dt = dt;
+    const move = MOTION[f.shape], grow = move ? 1 : breathe(dt);
     for (let k = 0; k < f.points.length; k += 1) {
-      const [px, py] = f.points[k];
-      f.sx[k] = cx + (px * c - py * s) * f.size;
-      f.sy[k] = cy + (px * s + py * c) * f.size;
+      let px = f.points[k][0], py = f.points[k][1], tx = f.tangents[k][0], ty = f.tangents[k][1];
+      if (move) {
+        const [mx, my, dir] = move(f.points[k], dt);
+        px = mx; py = my;
+        if (dir) { tx = dir[0]; ty = dir[1]; }
+      }
+      const x = cx + px * f.size * grow, y = cy + py * f.size * grow;
+      // slot velocity (per step), fed forward so agents ride a moving slot without lag
+      f.svx[k] = f.placed ? x - f.sx[k] : 0;
+      f.svy[k] = f.placed ? y - f.sy[k] : 0;
+      f.sx[k] = x; f.sy[k] = y;
+      f.tx[k] = tx; f.ty[k] = ty;
     }
+    f.placed = true;
   }
 
   clearFormation() {
     this.form = null;
+    this.fw = 0;
+    this.locked = false;
     this.slot.fill(-1);
   }
 
+  // ---- one simulation step ------------------------------------------------------------------
   /**
-   * ctx.goal     {x,y} the swarm seeks (lead pulse, pointer, or hold centre)
-   * ctx.spread   how wide the free agents spread around the goal
-   * ctx.innerSpread  keep free agents at least this far out (a ring around a formed shape)
-   * ctx.pointer  {x,y} or null — the pointer pushes agents aside
-   * ctx.pulses   [{x,y,tx,ty}] light pulses on the route (tx,ty = route direction)
+   * ctx.lead       {x,y} what the flock follows: the leader on the route, or a wandering point
+   * ctx.travel     true while the flock flies a leg of the route
+   * ctx.free       true in free flight
+   * ctx.predator   {x,y,on} the pointer, or a roaming predator
+   * ctx.avoid      {x1,y0} keep out of the box left of x1 and below y0 (the headline)
+   * ctx.floor      keep above this y (the controls)
    */
-  step(dt, ctx, clock) {
-    const { n, x, y, vx, vy, slot, flash, phase, reach, heading } = this;
-    const P = this.perception, P2 = P * P, S2 = this.separation ** 2;
-    const maxSpeed = this.maxSpeed, minSpeed = this.minSpeed, maxForce = this.maxForce;
+  step(ctx) {
+    const t = (this.t += 1);
+    const { n, x: X, y: Y, vx: VX, vy: VY, fx: FX, fy: FY, slot: SL, hx: HX, hy: HY, rest: RS } = this;
+    const EX = this.excite, EX2 = this.excite2;
     const form = this.form;
+    this.justLocked = false;
+    if (form && this.fw < 1) {
+      this.fw = Math.min(1, this.fw + .022); // the shape fades in over ~0.75 s
+      if (this.fw >= 1 && !this.locked) { this.locked = true; this.justLocked = true; }
+    }
+    const fw = form ? this.fw : 0;
+    const { lead, travel, free, predator: P, avoid, floor } = ctx;
 
-    // spatial grid (linked lists) for neighbour lookups
-    const { cols, rows, cell, heads, next } = this;
+    // agents left out of the shape circle it in a ring band, sized to the room around the
+    // hold so it never runs into an edge or the headline (orbiting agents ride ~25px wide)
+    let ringIn = 0, ringBand = 0;
+    if (form) {
+      const S = form.size;
+      let room = Math.min(form.cx - 26, this.width - 26 - form.cx, form.cy - 30, floor - form.cy);
+      if (avoid) room = Math.min(room, Math.hypot(Math.max(0, form.cx - avoid.x1), Math.max(0, avoid.y0 - form.cy)));
+      const ringOut = Math.max(1.6 * S, Math.min(2.43 * S, room - 34));
+      ringIn = Math.min(1.48 * S, ringOut - .35 * S);
+      ringBand = ringOut - ringIn;
+    }
+
+    // spatial grid, one neighbourhood radius per cell
+    const { cols, rows, heads, next } = this;
     heads.fill(-1);
     for (let i = 0; i < n; i += 1) {
-      const c = Math.min(cols - 1, Math.max(0, (x[i] / cell) | 0));
-      const r = Math.min(rows - 1, Math.max(0, (y[i] / cell) | 0));
-      const key = r * cols + c;
-      next[i] = heads[key];
-      heads[key] = i;
+      const c = Math.min(cols - 1, Math.max(0, (X[i] / NEIGHBOR_R) | 0)), r = Math.min(rows - 1, Math.max(0, (Y[i] / NEIGHBOR_R) | 0));
+      next[i] = heads[r * cols + c];
+      heads[r * cols + c] = i;
     }
-
-    const goal = ctx.goal;
-    const spread = ctx.spread ?? 60;
-    const pointer = ctx.pointer;
-    const pulses = ctx.pulses ?? [];
-    const pulseR = 64 * this.scale;
-    const avoidR = 46 * this.scale;
-    let meanX = 0, meanY = 0, alignedCount = 0;
+    // in free flight, now and then a random agent gets excited, starting a ripple
+    if (free && t % 260 === 40) EX[(Math.random() * n) | 0] = 1;
 
     for (let i = 0; i < n; i += 1) {
-      const xi = x[i], yi = y[i];
-      let ax = 0, ay = 0;
-      let count = 0, sumVx = 0, sumVy = 0, sumX = 0, sumY = 0, sepX = 0, sepY = 0;
-      const ci = (xi / cell) | 0, ri = (yi / cell) | 0;
-      outer: for (let r = ri - 1; r <= ri + 1; r += 1) {
-        if (r < 0 || r >= rows) continue;
-        for (let c = ci - 1; c <= ci + 1; c += 1) {
-          if (c < 0 || c >= cols) continue;
-          for (let j = heads[r * cols + c]; j !== -1; j = next[j]) {
-            if (j === i) continue;
-            const dx = x[j] - xi, dy = y[j] - yi;
-            const d2 = dx * dx + dy * dy;
-            if (d2 > P2) continue;
-            count += 1;
-            sumVx += vx[j]; sumVy += vy[j]; sumX += x[j]; sumY += y[j];
-            if (d2 < S2) { const inv = 1 / (d2 + .01); sepX -= dx * inv; sepY -= dy * inv; }
-            if (count >= NEIGHBOR_CAP) break outer;
+      const s = SL[i], x = X[i], y = Y[i], layer = i % 3;
+      const boids = s < 0 ? 1 : 1 - fw;
+      let fx = 0, fy = 0, excited = 0, pushX = 0, pushY = 0;
+      if (boids > .03) {
+        let k = 0, cx = 0, cy = 0, ax = 0, ay = 0, sx = 0, sy = 0;
+        const personal = 15 + ((i * 37) % 15), personal2 = personal * personal;
+        const gx = (x / NEIGHBOR_R) | 0, gy = (y / NEIGHBOR_R) | 0;
+        for (let oy = -1; oy <= 1; oy += 1) {
+          const yy = gy + oy;
+          if (yy < 0 || yy >= rows) continue;
+          for (let ox = -1; ox <= 1; ox += 1) {
+            const xx = gx + ox;
+            if (xx < 0 || xx >= cols) continue;
+            for (let j = heads[yy * cols + xx]; j >= 0; j = next[j]) {
+              if (j === i) continue;
+              const dx = X[j] - x, dy = Y[j] - y, d2 = dx * dx + dy * dy;
+              if (d2 >= NEIGHBOR_R2) continue;
+              k += 1; cx += X[j]; cy += Y[j]; ax += VX[j]; ay += VY[j];
+              if (d2 < EXCITE_R2 && EX[j] > .6 && EX[j] < .82) excited = 1; // a ripple arriving
+              if (d2 < personal2 && d2 > .01 && j % 3 === layer) {
+                const d = Math.sqrt(d2);
+                sx -= dx / d * (personal - d); sy -= dy / d * (personal - d);
+              }
+            }
           }
         }
-      }
-
-      const formed = slot[i] >= 0 && form;
-      const wSep = formed ? .12 : 1.8, wAli = formed ? .05 : .9, wCoh = formed ? 0 : .55;
-      const steer = (dx, dy, weight, limit = maxForce) => {
-        const m = Math.hypot(dx, dy);
-        if (m > limit) { dx = dx / m * limit; dy = dy / m * limit; }
-        ax += dx * weight; ay += dy * weight;
-      };
-
-      if (count) {
-        const am = Math.hypot(sumVx, sumVy) || 1;
-        steer(sumVx / am * maxSpeed - vx[i], sumVy / am * maxSpeed - vy[i], wAli);
-        if (wCoh) {
-          const cx = sumX / count - xi, cy = sumY / count - yi;
-          const cm = Math.hypot(cx, cy) || 1;
-          steer(cx / cm * maxSpeed - vx[i], cy / cm * maxSpeed - vy[i], wCoh);
+        if (k) {
+          // faint cohesion, strong alignment, layered separation
+          fx = (cx / k - x) * .00028 + (ax / k - VX[i]) * .04 + sx * .05;
+          fy = (cy / k - y) * .00028 + (ay / k - VY[i]) * .04 + sy * .05;
         }
-        const sm = Math.hypot(sepX, sepY);
-        if (sm) steer(sepX / sm * maxSpeed - vx[i], sepY / sm * maxSpeed - vy[i], wSep);
-      }
-
-      // goal: arrive at a formation slot, or seek the goal with a personal swirl offset
-      let distToSlot = Infinity;
-      if (formed) {
-        const k = slot[i];
-        const dx = form.sx[k] - xi, dy = form.sy[k] - yi;
-        distToSlot = Math.hypot(dx, dy);
-        const slow = 46 * this.scale;
-        const speed = distToSlot < slow ? maxSpeed * distToSlot / slow : maxSpeed;
-        const inv = distToSlot ? 1 / distToSlot : 0;
-        steer(form.vx + dx * inv * speed - vx[i], form.vy + dy * inv * speed - vy[i], 3.2, maxForce * 2);
-      } else if (goal) {
-        const swirl = phase[i] + clock * (i % 2 ? .55 : -.42);
-        const inner = ctx.innerSpread ?? 0;
-        const r = inner + reach[i] * (spread - inner);
-        const tx = goal.x + Math.cos(swirl) * r, ty = goal.y + Math.sin(swirl) * r * .72;
-        const dx = tx - xi, dy = ty - yi;
-        const d = Math.hypot(dx, dy) || 1;
-        const slow = 90 * this.scale;
-        const speed = d < slow ? Math.max(minSpeed, maxSpeed * d / slow) : maxSpeed;
-        steer(dx / d * speed - vx[i], dy / d * speed - vy[i], 1);
-      }
-
-      // the pointer pushes agents aside
-      if (pointer) {
-        const dx = xi - pointer.x, dy = yi - pointer.y;
-        const d = Math.hypot(dx, dy);
-        if (d < avoidR && d > .1) steer(dx / d * maxForce, dy / d * maxForce, 2 * (1 - d / avoidR), maxForce * 2);
-      }
-
-      // light pulses sweep agents along the route and light them up
-      let boosted = false;
-      for (const p of pulses) {
-        const dx = p.x - xi, dy = p.y - yi;
-        const d = Math.hypot(dx, dy);
-        if (d < pulseR) {
-          const k = 1 - d / pulseR;
-          ax += (p.tx * maxForce * 1.5 + dx / (d || 1) * maxForce * .35) * k * (formed ? .25 : 1);
-          if (k > .25) { flash[i] = 1; boosted = true; }
+        if (travel) {
+          fx += (lead.x - x) * .0011; fy += (lead.y - y) * .0011;
+        } else if (form) {
+          // agents outside the shape circle it in a loose ring
+          const dx = x - form.cx, dy = y - form.cy, d = Math.hypot(dx, dy) + .01;
+          const rho = ringIn + ringBand * ((i * .6180339) % 1);
+          const pull = (rho - d) * .0022;
+          fx += dx / d * pull - dy / d * .045; fy += dy / d * pull + dx / d * .045;
+        } else {
+          fx += (lead.x - x) * .0002; fy += (lead.y - y) * .0008;
+        }
+        // the wind: a smooth field that drifts the flock
+        fx += .04 * Math.sin(.011 * y + .013 * t + .6 * Math.sin(.007 * x));
+        fy += .035 * Math.cos(.009 * x - .017 * t);
+        // excited agents swerve
+        if (EX[i] > .05) {
+          const sv = Math.hypot(VX[i], VY[i]) || 1, side = i & 1 ? 1 : -1;
+          fx += -VY[i] / sv * side * EX[i] * .3; fy += VX[i] / sv * side * EX[i] * .3;
         }
       }
-
-      // a little wander keeps the cloud alive
-      ax += (Math.random() - .5) * maxForce * .22;
-      ay += (Math.random() - .5) * maxForce * .22;
-
-      // stay on the chart
-      const m = 18 * this.scale;
-      if (xi < m) ax += maxForce; else if (xi > this.width - m) ax -= maxForce;
-      if (yi < m) ay += maxForce; else if (yi > this.height - m) ay -= maxForce;
-
-      vx[i] += ax * dt;
-      vy[i] += ay * dt;
-      let speed = Math.hypot(vx[i], vy[i]);
-      const cap = maxSpeed * (boosted || flash[i] > .6 ? 1.7 : 1);
-      const floor = formed && distToSlot < 10 * this.scale ? 0 : minSpeed;
-      if (speed > cap) { vx[i] *= cap / speed; vy[i] *= cap / speed; speed = cap; }
-      else if (speed < floor && speed > 0) { vx[i] *= floor / speed; vy[i] *= floor / speed; speed = floor; }
-      if (formed && distToSlot < 4 * this.scale) { vx[i] = form.vx + (vx[i] - form.vx) * .86; vy[i] = form.vy + (vy[i] - form.vy) * .86; }
-      x[i] += vx[i] * dt;
-      y[i] += vy[i] * dt;
-      if (speed > 6) heading[i] = Math.atan2(vy[i], vx[i]);
-      flash[i] = Math.max(0, flash[i] - dt * 1.3);
-
-      if (formed && distToSlot < 6 * this.scale) alignedCount += 1;
-      else if (speed > 1) { meanX += vx[i] / speed; meanY += vy[i] / speed; }
-    }
-
-    // share of agents heading with the flock (or locked into the shape)
-    const mm = Math.hypot(meanX, meanY);
-    if (mm) {
-      const ux = meanX / mm, uy = meanY / mm;
-      for (let i = 0; i < n; i += 1) {
-        if (slot[i] >= 0 && form && Math.hypot(form.sx[slot[i]] - x[i], form.sy[slot[i]] - y[i]) < 6 * this.scale) continue;
-        const s = Math.hypot(vx[i], vy[i]);
-        if (s > 1 && (vx[i] * ux + vy[i] * uy) / s > .92) alignedCount += 1;
+      // the predator scatters agents near it, and excites them
+      if (P.on) {
+        const dx = x - P.x, dy = y - P.y, d2 = dx * dx + dy * dy;
+        if (d2 < PREDATOR_R * PREDATOR_R) {
+          const d = Math.sqrt(d2) + .01, push = (PREDATOR_R - d) / PREDATOR_R * (s < 0 ? 1.15 : .9);
+          pushX = dx / d * push; pushY = dy / d * push;
+          if (d < 90) excited = 2;
+        }
       }
+      // excitement fires once, then the agent rests before it can fire again
+      if (RS[i] > 0) RS[i] -= 1;
+      if (excited && RS[i] <= 0 && EX[i] < .3) { EX2[i] = 1; RS[i] = excited > 1 ? 36 : 80; }
+      else EX2[i] = EX[i] * .955;
+
+      // agents in a formation fly to their slot, with the slot's motion fed forward
+      if (s >= 0 && form) {
+        let dvx = (form.sx[s] - x) * .09, dvy = (form.sy[s] - y) * .09;
+        const dm = Math.hypot(dvx, dvy);
+        if (dm > 5) { dvx = dvx / dm * 5; dvy = dvy / dm * 5; }
+        const gx2 = (dvx + form.svx[s] - VX[i]) * .15, gy2 = (dvy + form.svy[s] - VY[i]) * .15;
+        fx = fx * boids + gx2 * (1 - boids);
+        fy = fy * boids + gy2 * (1 - boids);
+      }
+      // added after the slot blend, so the predator dents even a locked shape
+      FX[i] = fx + pushX; FY[i] = fy + pushY;
     }
-    this.aligned = Math.round(alignedCount / n * 100);
+    this.excite = EX2; this.excite2 = EX;
+
+    // integrate, hold each agent's speed band, ease headings, track how sharply it turns
+    const hiFree = travel ? 4.7 : 4.1, loFree = 1.5;
+    let ux = 0, uy = 0, sumX = 0, sumY = 0;
+    for (let i = 0; i < n; i += 1) {
+      const slotted = SL[i] >= 0 && form;
+      const ovx = VX[i], ovy = VY[i], osp = Math.hypot(ovx, ovy) || .001;
+      let vx = ovx + FX[i], vy = ovy + FY[i];
+      if (!slotted || fw < .5) {
+        if (Y[i] < 30) vy += (30 - Y[i]) * .05;
+        if (Y[i] > floor) vy -= (Y[i] - floor) * .03;
+        if (X[i] < 26) vx += (26 - X[i]) * .02;
+        if (X[i] > this.width - 26) vx -= (X[i] - (this.width - 26)) * .02;
+        if (avoid && X[i] < avoid.x1 && Y[i] > avoid.y0) {
+          const up = Y[i] - avoid.y0, right = avoid.x1 - X[i];
+          if (up < right) vy -= .2 + up * .03; else vx += .2 + right * .03;
+        }
+      }
+      let sp = Math.hypot(vx, vy) || .001;
+      if (!slotted) {
+        const ns = sp + (this.pref[i] - sp) * .04; // ease toward its own cruising speed
+        vx = vx / sp * ns; vy = vy / sp * ns; sp = ns;
+        if (sp > hiFree) { vx = vx / sp * hiFree; vy = vy / sp * hiFree; sp = hiFree; }
+        else if (sp < loFree) { vx = vx / sp * loFree; vy = vy / sp * loFree; sp = loFree; }
+      } else {
+        const lo = 1.5 * (1 - fw);
+        if (sp > 6.2) { vx = vx / sp * 6.2; vy = vy / sp * 6.2; sp = 6.2; }
+        else if (sp < lo && lo > 0) { vx = vx / sp * lo; vy = vy / sp * lo; sp = lo; }
+      }
+      const cross = Math.abs(ovx / osp * vy / sp - ovy / osp * vx / sp);
+      this.turn[i] += (cross - this.turn[i]) * .25;
+      VX[i] = vx; VY[i] = vy; X[i] += vx; Y[i] += vy;
+      // headings follow the flight, and turn to the outline as the shape fades in
+      const fly = slotted ? 1 - fw : 1;
+      if (sp > .55 && fly > 0) { HX[i] += (vx / sp - HX[i]) * .5 * fly; HY[i] += (vy / sp - HY[i]) * .5 * fly; }
+      if (slotted) {
+        const k = SL[i];
+        HX[i] += (form.tx[k] - HX[i]) * .12 * fw; HY[i] += (form.ty[k] - HY[i]) * .12 * fw;
+      }
+      // depth drifts gently within each agent's layer
+      const zt = slotted ? .5 : .3 + .2 * (i % 3) + .14 * Math.sin(.006 * X[i] + .011 * t + i);
+      this.z[i] += (zt - this.z[i]) * .035;
+      sumX += X[i]; sumY += Y[i]; ux += vx / sp; uy += vy / sp;
+    }
+    this.cx = sumX / n; this.cy = sumY / n;
+    if (t % 15 === 0) {
+      const phi = Math.hypot(ux, uy) / n;
+      this.order = this.order ? this.order + (phi - this.order) * .5 : phi;
+    }
   }
 
-  centroid() {
-    let sx = 0, sy = 0;
-    for (let i = 0; i < this.n; i += 1) { sx += this.x[i]; sy += this.y[i]; }
-    return { x: sx / this.n, y: sy / this.n };
-  }
+  centroid() { return { x: this.cx ?? this.width / 2, y: this.cy ?? this.height / 2 }; }
 
-  draw(ink, colors) {
-    const { n, x, y, heading, tone, flash } = this;
-    const L = this.size;
-    const slot = this.slot;
-    const groups = [
-      { color: colors.particle, alpha: .98, test: (i) => slot[i] >= 0 || tone[i] === 0 },
-      { color: colors.particle, alpha: .55, test: (i) => slot[i] < 0 && tone[i] === 1 },
-      { color: colors.particle, alpha: .28, test: (i) => slot[i] < 0 && tone[i] === 2 },
-      { color: colors.signal, alpha: .95, test: (i) => slot[i] < 0 && tone[i] === 3 },
-    ];
-    ink.save();
-    ink.lineCap = "round";
-    ink.lineJoin = "round";
-    ink.lineWidth = Math.max(1.05, 1.3 * this.scale);
-    const chevron = (i) => {
-      const c = Math.cos(heading[i]), s = Math.sin(heading[i]);
-      const bx = x[i] - c * L * .55, by = y[i] - s * L * .55;
-      ink.moveTo(bx - s * L * .72, by + c * L * .72);
-      ink.lineTo(x[i] + c * L * .7, y[i] + s * L * .7);
-      ink.lineTo(bx + s * L * .72, by - c * L * .72);
+  // ---- drawing ------------------------------------------------------------------------------
+  draw(g, colors, sizeScale = 1) {
+    const { n, x: X, y: Y, hx: HX, hy: HY, z: Z, slot: SL, vx: VX, vy: VY, excite: EX, turn: TR } = this;
+    const form = this.form, fw = this.fw;
+    const chevron = (i, ox = 0, oy = 0) => {
+      const len = (2.2 + Z[i] * 6.6) * sizeScale, wid = len * .5;
+      let hx = HX[i], hy = HY[i];
+      const hl = Math.hypot(hx, hy) || 1;
+      hx /= hl; hy /= hl;
+      const bx = X[i] + ox, by = Y[i] + oy;
+      g.moveTo(bx - hx * len * .5 - hy * wid, by - hy * len * .5 + hx * wid);
+      g.lineTo(bx + hx * len * .5, by + hy * len * .5);
+      g.lineTo(bx - hx * len * .5 + hy * wid, by - hy * len * .5 - hx * wid);
     };
-    for (const g of groups) {
-      ink.beginPath();
-      for (let i = 0; i < n; i += 1) if (flash[i] < .2 && g.test(i)) chevron(i);
-      ink.strokeStyle = g.color;
-      ink.globalAlpha = g.alpha;
-      ink.stroke();
+    g.save();
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    // ground shadows, offset by each agent's height above the chart
+    g.strokeStyle = colors.shade;
+    g.lineWidth = 1.7;
+    g.beginPath();
+    for (let i = 0; i < n; i += 1) chevron(i, 1.5 + Z[i] * 9, 2 + Z[i] * 13);
+    g.stroke();
+    // faint speed streaks behind fast agents
+    g.strokeStyle = colors.particle;
+    g.lineWidth = 1;
+    g.globalAlpha = .2;
+    g.beginPath();
+    for (let i = 0; i < n; i += 1) {
+      if (SL[i] >= 0 && fw > .5) continue;
+      if (VX[i] * VX[i] + VY[i] * VY[i] < 9) continue;
+      g.moveTo(X[i] - VX[i] * .8, Y[i] - VY[i] * .8);
+      g.lineTo(X[i] - VX[i] * 4.2, Y[i] - VY[i] * 4.2);
     }
-    // agents a light pulse just swept glow in the route colour
-    ink.beginPath();
-    for (let i = 0; i < n; i += 1) if (flash[i] >= .2) chevron(i);
-    ink.strokeStyle = colors.light;
-    ink.globalAlpha = 1;
-    ink.stroke();
-    ink.restore();
+    g.stroke();
+    // three depth layers; excited or sharply turning agents in the accent ink
+    const accent = (i) => EX[i] > .45 || TR[i] > .075;
+    for (let layer = 0; layer < 3; layer += 1) {
+      g.lineWidth = 1.05 + layer * .25;
+      g.globalAlpha = .56 + layer * .22;
+      for (const ink of [0, 1]) {
+        g.strokeStyle = ink ? colors.signal : colors.particle;
+        g.beginPath();
+        for (let i = layer; i < n; i += 3) if ((accent(i) ? 1 : 0) === ink) chevron(i);
+        g.stroke();
+      }
+    }
+    // a glint sweeps across a formed shape
+    if (form && fw > .6) {
+      g.globalAlpha = .9;
+      g.fillStyle = colors.light;
+      g.beginPath();
+      for (let i = 0; i < n; i += 1) {
+        if (SL[i] < 0) continue;
+        const v = Math.sin((X[i] * .9 + Y[i] * .45) * .028 - this.t * .11 + (i % 7) * .4);
+        if (v > .975) { g.moveTo(X[i] + 2.2, Y[i]); g.arc(X[i], Y[i], 2.2, 0, Math.PI * 2); }
+      }
+      g.fill();
+    }
+    g.restore();
   }
 }

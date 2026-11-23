@@ -8,6 +8,14 @@ const circle = (cx, cy, r, steps = 28, from = 0, to = Math.PI * 2) =>
     return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
   });
 
+const EQ_BARS = [-.86, -.6, -.34, -.08, .18, .44, .7, .94];
+const EQ_LEVELS = [.7, 1.1, 1.6, .9, 1.5, 1.2, .8, 1.3];
+const EQ_FLOOR = .8;
+const WAVE_ROWS = [-.55, 0, .55];
+const WAVE_AMP = .2;
+const WAVE_K = Math.PI * 2; // two full crests across the shape
+const waveAngle = (x, phase) => (x + 1) * WAVE_K - phase;
+
 export const SHAPES = {
   compass: [
     circle(0, 0, .78, 32),
@@ -36,8 +44,7 @@ export const SHAPES = {
     [[.82, .8], [.82, .05], [1, .05], [1, .8]],
     [[-1, .8], [1, .8]],
   ],
-  equalizer: [-.86, -.6, -.34, -.08, .18, .44, .7, .94].map((x, i) =>
-    [[x, .8], [x, .8 - [.7, 1.1, 1.6, .9, 1.5, 1.2, .8, 1.3][i]]]),
+  equalizer: EQ_BARS.map((x, i) => [[x, .8], [x, .8 - EQ_LEVELS[i]]]),
   cross: [
     [[-.3, -.92], [.3, -.92], [.3, -.3], [.92, -.3], [.92, .3], [.3, .3], [.3, .92], [-.3, .92], [-.3, .3], [-.92, .3], [-.92, -.3], [-.3, -.3], [-.3, -.92]],
   ],
@@ -45,10 +52,10 @@ export const SHAPES = {
     [[0, -.95], [.78, -.64], [.72, .2], [0, .95], [-.72, .2], [-.78, -.64], [0, -.95]],
     [[-.38, .02], [-.08, .32], [.42, -.3]],
   ],
-  waves: [-.55, 0, .55].map((y) =>
-    Array.from({ length: 17 }, (_, i) => {
-      const x = -1 + i / 8;
-      return [x, y + Math.sin(i / 16 * Math.PI * 3) * .2];
+  waves: WAVE_ROWS.map((y) =>
+    Array.from({ length: 25 }, (_, i) => {
+      const x = -1 + i / 12;
+      return [x, y + Math.sin(waveAngle(x, 0)) * WAVE_AMP];
     })),
   layers: [0, 1, 2].map((i) => {
     const y = .5 - i * .46;
@@ -83,16 +90,16 @@ export function sampleShape(name, count) {
   const paths = SHAPES[name] ?? SHAPES.compass;
   const segments = [];
   let total = 0;
-  for (const path of paths) {
+  paths.forEach((path, p) => {
     for (let i = 1; i < path.length; i += 1) {
       const [x1, y1] = path[i - 1];
       const [x2, y2] = path[i];
       const length = Math.hypot(x2 - x1, y2 - y1);
       if (!length) continue;
-      segments.push({ x1, y1, x2, y2, length, start: total });
+      segments.push({ x1, y1, x2, y2, length, start: total, path: p });
       total += length;
     }
-  }
+  });
   const points = [];
   let index = 0;
   for (let k = 0; k < count; k += 1) {
@@ -100,7 +107,28 @@ export function sampleShape(name, count) {
     while (index < segments.length - 1 && segments[index].start + segments[index].length < distance) index += 1;
     const segment = segments[index];
     const t = Math.min(1, Math.max(0, (distance - segment.start) / segment.length));
-    points.push([segment.x1 + (segment.x2 - segment.x1) * t, segment.y1 + (segment.y2 - segment.y1) * t]);
+    points.push([segment.x1 + (segment.x2 - segment.x1) * t, segment.y1 + (segment.y2 - segment.y1) * t, segment.path]);
   }
   return points;
 }
+
+// How a held figure moves, `dt` steps after it formed. Each function takes a slot
+// ([x, y, line] from sampleShape) and returns where it is now, plus the direction the
+// agent there points (or null to keep the outline's own direction).
+// The equalizer's bars rise and fall, each to its own beat; the waves run rightwards.
+// Any other figure breathes: it swells and settles by about 2% every 3 s or so.
+export const MOTION = {
+  equalizer([x, y, bar], dt) {
+    const beat = .5 + .5 * Math.sin(dt * (.05 + bar * .0083) + bar * 2.4);
+    const swell = .72 + .28 * Math.sin(dt * .021 + bar * 1.3);
+    const level = .38 + .72 * beat * swell; // share of the bar's resting height
+    return [x, EQ_FLOOR - (EQ_FLOOR - y) * level, null];
+  },
+  waves([x, , row], dt) {
+    const a = waveAngle(x, dt * .045), slope = Math.cos(a) * WAVE_AMP * WAVE_K;
+    const m = Math.hypot(1, slope);
+    return [x, WAVE_ROWS[row] + Math.sin(a) * WAVE_AMP, [1 / m, slope / m]];
+  },
+};
+
+export const breathe = (dt) => 1 + .019 * Math.sin(dt * .034);

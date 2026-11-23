@@ -1,23 +1,28 @@
 import { CHART_GEO, stops } from "../content.js";
 import { Flock } from "./flock.js";
 
-// The chart: aeronautical-chart backdrop, the glowing career route, light pulses
-// travelling along it, and the flock.
+// The chart: aeronautical-chart backdrop, the glowing career route, light pulses running
+// along it, and the flock. The simulation runs in fixed 1/60 s steps, so motion is the
+// same on 60 Hz and 120 Hz screens.
 //
-// "Fly the route": a lead pulse flies waypoint to waypoint. The swarm chases it; the
-// pulse waits for the swarm when it falls behind. At each waypoint the pulse dwells,
-// the swarm combines into that waypoint's shape and circles it (the hold), then the
-// shape releases and the swarm follows the pulse onward.
-// "Free flight": the swarm follows the pointer; hovering a waypoint forms its shape.
-// In both modes ambient pulses keep running the route and sweep up any agents they pass.
+// "Fly the route": a leader flies the route leg by leg (about 246 px/s; back to the start
+// at 2.8x). The flock follows it on a soft spring, so it streams out behind. At each stop
+// the leader waits until the flock has caught up, then the nearest agents form the stop's
+// shape (fading in over ~0.75 s); when it locks, the stop flashes and a ring bursts. The
+// shape holds in place for a few seconds, breathing (or playing its own motion) while the
+// rest of the flock circles it, then releases.
+// "Free flight": the flock wanders, harried by a roaming predator (or the pointer);
+// hovering a stop forms its shape.
+// Pulses run the route on their own and flash each stop they pass.
 
-const DWELL = 4.8; // seconds a waypoint holds the swarm
+const HOLD_STEPS = 312; // about 5.2 s a locked shape holds
+const STEP = 1 / 60;
 const TAU = Math.PI * 2;
 const SAMPLES_PER_LEG = 22;
 
 export class ChartEngine {
-  constructor({ canvas, stage, markers, pointerEl, statsEl, onActive }) {
-    Object.assign(this, { canvas, stage, markers, pointerEl, statsEl, onActive });
+  constructor({ canvas, stage, markers, pointerEl, pointerLabelEl, statsEl, onActive }) {
+    Object.assign(this, { canvas, stage, markers, pointerEl, pointerLabelEl, statsEl, onActive });
     this.ink = canvas.getContext("2d");
     this.backdrop = document.createElement("canvas");
     this.bink = this.backdrop.getContext("2d");
@@ -28,12 +33,14 @@ export class ChartEngine {
     this.pointer = null;
     this.hover = null;
     this.active = null;
-    this.clock = 0;
-    this.lead = { d: 0, next: 1, state: "fly", timer: 0 };
-    this.pulses = [0, .36, .71]; // ambient pulses, as fractions of the route
+    this.t = 0; // simulation steps
+    this.clock = 0; // seconds
+    this.acc = 0;
+    this.lead = { s: 0, next: 0, state: "fly", arr: 0, clock: 0 };
+    this.predator = { x: 0, y: 0, on: false };
+    this.pulses = null; // distances along the route, set once the route is known
     this.rings = [];
-    this.holdAngle = 0;
-    this.lastStats = 0;
+    this.formClock = 0; // steps since the current shape formed
     this.frame = 0;
 
     this.tick = this.tick.bind(this);
@@ -65,9 +72,30 @@ export class ChartEngine {
   }
 
   restartRoute() {
-    this.lead = { d: 0, next: 1, state: "fly", timer: 0 };
+    // pick the route up at the stop nearest the flock, with the leader beside it, so the
+    // flock doesn't have to chase a leader on the far side of the chart
     this.flock.clearFormation();
     this.setActive(null);
+    const c = this.flock.centroid();
+    let next = 0;
+    if (this.points?.length) {
+      let best = Infinity;
+      this.points.forEach((p, i) => {
+        const d = Math.hypot(p.x - c.x, p.y - c.y);
+        if (d < best) { best = d; next = i; }
+      });
+    }
+    this.lead = { s: this.route ? this.nearestDistance(c) : 0, next, state: "fly", arr: 0, clock: 0 };
+  }
+
+  /** Distance along the route of the route point nearest to `p`. */
+  nearestDistance(p) {
+    let best = Infinity, at = 0;
+    for (const q of this.route) {
+      const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2;
+      if (d < best) { best = d; at = q.d; }
+    }
+    return at;
   }
 
   setPointer(clientX, clientY) {
@@ -75,7 +103,6 @@ export class ChartEngine {
     const r = this.canvas.getBoundingClientRect();
     const x = clientX - r.left, y = clientY - r.top;
     this.pointer = x >= 0 && y >= 0 && x <= r.width && y <= r.height ? { x, y } : null;
-    if (this.pointerEl) this.pointerEl.textContent = this.pointer ? this.coords(this.pointer.x, this.pointer.y) : "—";
   }
 
   setHover(index) {
@@ -113,8 +140,13 @@ export class ChartEngine {
     this.buildRoute();
     this.measureObstacles(box);
     this.holds = this.points.map((p) => this.holdFor(p));
-    const count = Math.round(Math.max(200, Math.min(720, this.width * this.height / 1500)));
-    this.flock.resize(this.width, this.height, count, this.scale);
+    // as many agents as the chart has room for: 270-720 (420 on phones)
+    const count = Math.round(Math.max(270, Math.min(this.narrow ? 420 : 720, this.width * this.height / 1650)));
+    this.flock.resize(this.width, this.height, count, this.holds[0]);
+    if (!this.pulses || this.pulses.length !== (this.narrow ? 2 : 3)) {
+      const np = this.narrow ? 2 : 3, span = this.routeLength + (this.narrow ? 160 : 260);
+      this.pulses = Array.from({ length: np }, (_, k) => span * k / np);
+    }
     this.drawBackdrop();
     this.paint();
     this.schedule();
@@ -161,9 +193,16 @@ export class ChartEngine {
     const rel = (r, pad = 6) => ({ l: r.left - box.left - pad, t: r.top - box.top - pad, r: r.right - box.left + pad, b: r.bottom - box.top + pad });
     this.obstacles = this.markers.flatMap((m) => [rel(m.getBoundingClientRect()), rel(m.nextElementSibling?.getBoundingClientRect() ?? m.getBoundingClientRect())]);
     const hero = this.stage.parentElement;
+    this.avoid = null;
+    this.floor = box.height - 24;
     for (const selector of [".hero-copy", ".chart-controls"]) {
       const el = hero?.querySelector(selector);
-      if (el && getComputedStyle(el).position === "absolute") this.obstacles.push(rel(el.getBoundingClientRect(), 14));
+      if (!el || getComputedStyle(el).position !== "absolute") continue;
+      const r = rel(el.getBoundingClientRect(), 14);
+      this.obstacles.push(r);
+      // the flock keeps out of the headline block and above the controls
+      if (selector === ".hero-copy") this.avoid = { x1: r.r, y0: r.t };
+      else this.floor = Math.min(this.floor, r.t - 6);
     }
   }
 
@@ -223,6 +262,7 @@ export class ChartEngine {
       map: v("--map"), terrain: v("--terrain"), contour: v("--contour"), ice: v("--ice"), grid: v("--grid"),
       muted: v("--muted"), signal: v("--signal"), light: v("--route-light"), particle: v("--particle"),
       glow: document.documentElement.dataset.theme !== "light",
+      shade: { light: "rgba(19, 33, 59, .16)", contrast: "rgba(0, 0, 0, 0)" }[document.documentElement.dataset.theme] ?? "rgba(0, 4, 16, .36)",
     };
   }
 
@@ -374,78 +414,108 @@ export class ChartEngine {
   formAt(index) {
     const hold = this.holds[index];
     this.setActive(index);
-    this.holdAngle = 0;
+    this.formClock = 0;
     this.flock.setFormation(stops[index].shape, hold.x, hold.y, this.shapeSize());
-    this.rings.push({ x: this.points[index].x, y: this.points[index].y, t: 0 });
   }
 
-  update(dt) {
-    this.clock += dt;
-    const S = this.scale;
-    let goal = null, spread = 64 * S;
+  flash(index) {
+    const el = this.markers[index]?.closest(".waypoint");
+    if (!el) return;
+    el.removeAttribute("data-flash");
+    void el.offsetWidth; // restart the CSS animation
+    el.setAttribute("data-flash", "");
+    clearTimeout(el._flash);
+    el._flash = setTimeout(() => el.removeAttribute("data-flash"), 1000);
+  }
 
-    if (this.mode === "route") {
-      const lead = this.lead;
-      if (lead.state === "fly") {
-        const target = this.waypointDistance[lead.next];
-        const here = this.pointAt(lead.d);
-        const centre = this.flock.centroid();
-        const behind = Math.hypot(centre.x - here.x, centre.y - here.y);
-        // fly fast on open legs, ease into the waypoint, wait for the swarm if it lags
-        let speed = Math.min(200 * S, Math.max(70 * S, (target - lead.d) * 1.6));
-        if (behind > 170 * S) speed = 36 * S;
-        lead.d = Math.min(target, lead.d + speed * dt);
-        if (lead.d >= target - .5) {
-          lead.state = "dwell";
-          lead.timer = DWELL;
-          this.formAt(lead.next);
+  /** One fixed 1/60 s step of the whole chart. */
+  stepFrame() {
+    const t = (this.t += 1);
+    this.clock += STEP;
+    const W = this.width, top = 30, floor = this.floor;
+    const fl = Math.min(floor, this.avoid ? this.avoid.y0 : floor), mid = (top + fl) / 2;
+    const flock = this.flock, L = this.lead;
+    let lead, travel = false;
+    const free = this.mode === "free";
+
+    if (!free) {
+      const speed = this.narrow ? 2.9 : 4.1;
+      if (L.state === "fly") {
+        // fly the route leg by leg; running back to the start goes 2.8x faster
+        const target = this.waypointDistance[L.next], ds = target - L.s;
+        const step = speed * (ds < 0 ? 2.8 : 1);
+        L.s = Math.abs(ds) > step ? L.s + Math.sign(ds) * step : target;
+        if (L.s === target) { L.state = "arrive"; L.arr = 0; }
+        lead = this.pointAt(L.s);
+        travel = true;
+      } else if (L.state === "arrive") {
+        // wait for the flock to catch up before forming (or stop waiting after ~3 s)
+        L.arr += 1;
+        const hold = this.holds[L.next], c = flock.centroid();
+        lead = hold;
+        travel = true;
+        if ((L.arr > 10 && Math.hypot(c.x - hold.x, c.y - hold.y) < this.shapeSize() * 2.4) || L.arr > 170) {
+          this.formAt(L.next);
+          L.state = "form";
         }
-        goal = this.pointAt(lead.d);
+      } else if (L.state === "form") {
+        lead = this.holds[L.next];
+        if (flock.locked) { L.state = "hold"; L.clock = HOLD_STEPS; }
       } else {
-        lead.timer -= dt;
-        if (lead.timer <= 0) {
-          this.flock.clearFormation();
-          lead.next += 1;
-          lead.state = "fly";
-          if (lead.next >= this.points.length) { lead.d = 0; lead.next = 1; }
+        lead = this.holds[L.next];
+        L.clock -= 1;
+        if (L.clock <= 0) {
+          flock.clearFormation();
           this.setActive(null);
+          L.next = (L.next + 1) % this.points.length;
+          L.state = "fly";
         }
-        goal = this.holds[this.active ?? 0];
-        spread = 92 * S;
       }
-    } else if (this.hover !== null) {
-      goal = this.holds[this.hover];
-      spread = 92 * S;
     } else {
-      goal = this.pointer ?? {
-        x: this.width * (.5 + .32 * Math.sin(this.clock * .21)),
-        y: this.height * (.34 + .16 * Math.sin(this.clock * .33 + 1)),
-      };
+      // free flight: the flock wanders slowly about the open chart
+      lead = { x: W * (.5 + .38 * Math.sin(t * .0041)), y: mid + (fl - top) * .3 * Math.sin(t * .0097 + 1.3) };
     }
 
-    // the formed shape circles its hold (a slow holding pattern)
-    if (this.flock.form && this.active !== null) {
-      this.holdAngle += dt * .5;
+    // the predator follows the pointer; in free flight it also roams by itself
+    const P = this.predator;
+    if (this.pointer) { P.x += (this.pointer.x - P.x) * .4; P.y += (this.pointer.y - P.y) * .4; P.on = true; }
+    else if (free && this.hover === null) {
+      P.x += (W * (.5 + .56 * Math.sin(t * .0057 + 2.1)) - P.x) * .06;
+      P.y += (mid + (fl - top) * .5 * Math.sin(t * .0139 + .4) - P.y) * .06;
+      P.on = true;
+    } else P.on = false;
+
+    // a formed shape stays in its hold, breathing or playing its own motion
+    if (flock.form && this.active !== null) {
+      this.formClock += 1;
       const hold = this.holds[this.active];
-      const r = 16 * S;
-      this.flock.placeFormation(hold.x + Math.cos(this.holdAngle) * r, hold.y + Math.sin(this.holdAngle) * r * .55,
-        Math.sin(this.holdAngle * .5) * .1, dt);
+      flock.placeFormation(hold.x, hold.y, this.formClock);
     }
 
-    // ambient pulses run the route continuously
-    const pulseSpeed = 300 * S / this.routeLength;
-    this.pulses = this.pulses.map((p) => (p + pulseSpeed * dt) % 1.12);
-    const heads = this.pulses.filter((p) => p <= 1).map((p) => this.pointAt(p * this.routeLength));
-    if (this.mode === "route" && this.lead.state === "fly") heads.push(this.pointAt(this.lead.d));
+    flock.step({ lead, travel, free, predator: P, avoid: this.avoid, floor });
 
-    const ring = this.flock.form ? this.flock.form.size * 1.75 : 0;
-    if (ring) spread = this.flock.form.size * 3.2;
-    this.flock.step(dt, { goal, spread, innerSpread: ring, pointer: this.pointer, pulses: heads }, this.clock);
-    this.rings = this.rings.map((r) => ({ ...r, t: r.t + dt })).filter((r) => r.t < 1.4);
+    // the shape just locked in: its stop flashes and a ring of light bursts from it
+    if (flock.justLocked && this.active !== null) {
+      this.flash(this.active);
+      this.rings.push({ x: this.points[this.active].x, y: this.points[this.active].y, t: 0 });
+    }
 
-    if (this.clock - this.lastStats > .25 && this.statsEl) {
-      this.lastStats = this.clock;
-      this.statsEl.textContent = `${this.flock.n} agents, ${this.flock.aligned}% aligned`;
+    // pulses run the route on their own, flashing each stop as they pass it
+    const pulseSpeed = this.narrow ? 3.2 : 4.4, span = this.routeLength + (this.narrow ? 160 : 260);
+    this.pulses = this.pulses.map((d0) => {
+      let d1 = d0 + pulseSpeed;
+      // round the end, a pulse starts again from the first stop, which it passes at once
+      if (d1 >= span) { d1 -= span; d0 = -1; }
+      this.waypointDistance.forEach((wd, i) => { if (wd > d0 && wd <= d1) this.flash(i); });
+      return d1;
+    });
+    this.rings = this.rings.map((r) => ({ ...r, t: r.t + STEP })).filter((r) => r.t < 1.4);
+
+    if (t % 15 === 0 && this.statsEl) this.statsEl.textContent = `${flock.n} agents, ${Math.round(flock.order * 100)}% aligned`;
+    if (t % 6 === 0 && this.pointerEl) {
+      const at = this.pointer ?? flock.centroid();
+      this.pointerEl.textContent = this.coords(at.x, at.y);
+      if (this.pointerLabelEl) this.pointerLabelEl.textContent = this.pointer ? "Pointer" : "Swarm";
     }
   }
 
@@ -482,9 +552,9 @@ export class ChartEngine {
     this.stroke(0, L, 3 * S, c.signal, .95);
     this.stroke(0, L, 1.1, c.light, .8);
 
-    // the leg the lead pulse has flown glows brighter
+    // the route the leader has flown glows brighter
     if (this.mode === "route") {
-      const done = this.lead.d;
+      const done = this.lead.s;
       this.stroke(0, done, 6 * S, c.light, .32);
       ink.setLineDash([2, 9]);
       ink.lineDashOffset = -this.clock * 40;
@@ -531,8 +601,8 @@ export class ChartEngine {
       ink.fillStyle = c.particle;
       ink.beginPath(); ink.arc(p.x, p.y, 2.6 * S, 0, TAU); ink.fill();
     };
-    for (const p of this.pulses) if (p <= 1) comet(p * L);
-    if (this.mode === "route" && this.lead.state === "fly") comet(this.lead.d);
+    for (const d of this.pulses ?? []) if (d <= L) comet(d);
+    if (this.mode === "route" && this.lead.state === "fly") comet(this.lead.s);
 
     // arrival rings
     for (const r of this.rings) {
@@ -557,10 +627,10 @@ export class ChartEngine {
     }
     ink.restore();
 
-    this.flock.draw(ink, c);
+    this.flock.draw(ink, c, this.narrow ? .85 : 1);
 
     // name the shape in the hold
-    if (this.flock.form && this.active !== null) {
+    if (this.flock.form && this.active !== null && this.flock.fw > .6) {
       const f = this.flock.form;
       ink.save();
       ink.font = `700 ${Math.max(10, 11.5 * S)}px "Barlow Condensed", sans-serif`;
@@ -574,6 +644,11 @@ export class ChartEngine {
 
   // ---- loop ---------------------------------------------------------------------------------
   schedule() {
+    // built before the stage had a size (a hidden tab, say): fit now if it has one
+    if (!this.width) {
+      const box = this.canvas.getBoundingClientRect();
+      if (box.width && box.height) { this.fit(); return; }
+    }
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.last = 0;
@@ -582,9 +657,12 @@ export class ChartEngine {
   }
 
   tick(now) {
-    const dt = this.last ? Math.min((now - this.last) / 1000, .05) : 1 / 60;
+    // fixed 1/60 s steps, however often the screen refreshes
+    this.acc += this.last ? Math.min((now - this.last) / 1000, .1) : STEP;
     this.last = now;
-    this.update(dt);
+    let steps = 0;
+    while (this.acc >= STEP && steps < 4) { this.stepFrame(); this.acc -= STEP; steps += 1; }
+    if (steps === 4) this.acc = 0;
     this.paint();
     this.frame = requestAnimationFrame(this.tick);
   }

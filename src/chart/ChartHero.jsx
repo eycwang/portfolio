@@ -83,6 +83,7 @@ export function ChartHero() {
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
   const pointerRef = useRef(null);
+  const pointerLabelRef = useRef(null);
   const statsRef = useRef(null);
   const engineRef = useRef(null);
   const reduced = useSyncExternalStore(subscribeMotion, () => reducedMotion.matches);
@@ -94,7 +95,7 @@ export function ChartHero() {
     const markers = [...stageRef.current.querySelectorAll("[data-marker]")];
     const engine = new ChartEngine({
       canvas: canvasRef.current, stage: stageRef.current, markers,
-      pointerEl: pointerRef.current, statsEl: statsRef.current, onActive: setActive,
+      pointerEl: pointerRef.current, pointerLabelEl: pointerLabelRef.current, statsEl: statsRef.current, onActive: setActive,
     });
     engineRef.current = engine;
     if (import.meta.env.DEV) window.__chart = engine; // dev-only: lets tests step the simulation
@@ -123,7 +124,7 @@ export function ChartHero() {
       onPointerLeave={() => engineRef.current?.setPointer(null)}>
       <div className="chart-stage" ref={stageRef}>
         <canvas ref={canvasRef} aria-hidden="true" />
-        <p className="chart-pointer" aria-hidden="true">Pointer <b ref={pointerRef}>—</b></p>
+        <p className="chart-pointer" aria-hidden="true"><span ref={pointerLabelRef}>Swarm</span> <b ref={pointerRef}>—</b></p>
         <ol className="chart-waypoints" aria-label="Career route">
           {stops.map((s, index) => {
             const row = Math.floor(index / 3), col = row % 2 ? 2 - (index % 3) : index % 3;
