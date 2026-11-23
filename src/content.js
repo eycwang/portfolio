@@ -204,20 +204,46 @@ export const BEYOND = {
   also: "Favorite film: Interstellar. Favorite game: Civilization VI.",
 };
 
-// Waypoints on the route map. The career runs in order, then the rest of the site.
-// `code` is spelled out by the particle swarm (letters need a glyph in atlas/swarm.js).
+// Waypoints on the chart. The career runs in order, then the rest of the site.
+//  x / y   position on the chart (% of width / height)
+//  title / sub   the chart label and its sub-label
+//  icon    map symbol drawn at the waypoint
+//  area    optional chart decoration around the waypoint
+//  shape / noun  what the swarm forms when it holds over the waypoint
 const stage = (id) => STAGES.find((s) => s.id === id);
 export const stops = [
-  { id: "home", label: "Overview", text: "The route from UC Davis research to AI governance at TikTok.", code: "HOME", x: 11, y: 76 },
-  { id: "davis", label: "UC Davis", text: stage("davis").summary, code: "DAVIS", x: 15, y: 42 },
-  { id: "research", label: "BugSwarm", text: stage("research").summary, code: "BUGS", x: 29, y: 19 },
-  { id: "intern", label: "Internships", text: stage("intern").summary, code: "INTERN", x: 43, y: 46 },
-  { id: "music", label: "Music for Artists", text: stage("music").summary, code: "MUSIC", x: 53, y: 16 },
-  { id: "care", label: "Amazon Care", text: stage("care").summary, code: "CARE", x: 65, y: 38 },
-  { id: "tiktok", label: "TikTok", text: stage("tiktok").summary, code: "TIKTOK", x: 60, y: 65 },
-  { id: "pipeline", label: "Governance pipeline", text: PIPELINE.caption, code: "GOVERN", x: 79, y: 53 },
-  { id: "expertise", label: "Expertise", text: "Data pipelines, distributed services, AI evaluation, platform & product.", code: "SKILLS", x: 89, y: 23 },
-  { id: "beyond", label: "Beyond work", text: BEYOND.line + ".", code: "BEYOND", x: 91, y: 73 },
-  { id: "about", label: "About", text: PROFILE.summaryShort, code: "ABOUT", x: 72, y: 86 },
-  { id: "contact", label: "Contact", text: "Say hi on LinkedIn.", code: "CONTACT", x: 38, y: 81 },
+  { id: "home", label: "Overview", title: "OVERVIEW", sub: "YOU ARE HERE", icon: "field", shape: "compass", noun: "a compass rose",
+    text: "The route from UC Davis research to AI governance at TikTok.", x: 5, y: 41 },
+  { id: "davis", label: "UC Davis", nav: "UC Davis", title: "UC DAVIS", sub: "WHERE IT STARTS", icon: "beacon", area: "range", shape: "book", noun: "an open book",
+    text: stage("davis").summary, x: 15, y: 20 },
+  { id: "research", label: "BugSwarm", nav: "BugSwarm", title: "BUGSWARM", sub: "ICSE 2019", icon: "doc", shape: "bug", noun: "a bug",
+    text: stage("research").summary, x: 25, y: 37 },
+  { id: "intern", label: "Internships", nav: "Internships", title: "INTERNSHIPS", sub: "SEATTLE · NEW YORK", icon: "dotring", shape: "skyline", noun: "a skyline",
+    text: stage("intern").summary, x: 35, y: 18 },
+  { id: "music", label: "Music for Artists", nav: "Music", title: "MUSIC FOR ARTISTS", sub: "STREAMING ANALYTICS", icon: "dotcircle", shape: "equalizer", noun: "an equalizer",
+    text: stage("music").summary, x: 46, y: 35 },
+  { id: "care", label: "Amazon Care", nav: "Amazon Care", title: "AMAZON CARE", sub: "ANALYTICS ETL", icon: "cross", shape: "cross", noun: "a medical cross",
+    text: stage("care").summary, x: 56, y: 17 },
+  { id: "tiktok", label: "TikTok", nav: "TikTok", title: "TIKTOK", sub: "AI GOVERNANCE", icon: "hex", area: "compass", shape: "shield", noun: "a shield",
+    text: stage("tiktok").summary, x: 65, y: 34 },
+  { id: "pipeline", label: "Governance pipeline", nav: "Pipeline", title: "PIPELINE", sub: "CONTROLLED AREA", icon: "target", area: "controlled", shape: "waves", noun: "a wave",
+    text: PIPELINE.caption, x: 76, y: 22 },
+  { id: "expertise", label: "Expertise", nav: "Expertise", title: "EXPERTISE", sub: "FULL TOOLKIT", icon: "letter", shape: "layers", noun: "a stack of layers",
+    text: "Data pipelines, distributed services, AI evaluation, platform & product.", x: 89, y: 13 },
+  { id: "beyond", label: "Beyond work", nav: "Beyond", title: "BEYOND WORK", sub: "PROTECTED AREA", icon: "star", area: "protected", shape: "mountain", noun: "a mountain ridge",
+    text: BEYOND.line + ".", x: 89, y: 52 },
+  { id: "about", label: "About", nav: "About", title: "ABOUT", sub: "BIO & PRINCIPLES", icon: "card", shape: "page", noun: "a page",
+    text: PROFILE.summaryShort, x: 86, y: 79 },
+  { id: "contact", label: "Contact", nav: "Contact", title: "CONTACT", sub: "GO AHEAD", icon: "tower", shape: "envelope", noun: "an envelope",
+    text: "Say hi on LinkedIn.", x: 72, y: 93 },
 ];
+
+// Short phrases the hero headline cycles through (taken from Ethan's own lines).
+export const HERO_PHRASES = [
+  "Trustworthy AI at scale",
+  "Observable end to end",
+  "Humans review the hard calls",
+];
+
+// Decorative chart coordinates (Puget Sound area) for the grid labels and pointer readout.
+export const CHART_GEO = { west: -122.75, east: -121.85, north: 47.85, south: 47.3 };

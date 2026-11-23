@@ -4,21 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="Ethan Wang, senior software engineer building data, backend and AI evaluation pipelines for AI governance at TikTok, previously Amazon." />
-    <meta name="theme-color" content="#11221f" />
+    <meta name="theme-color" content="#0c1f3d" />
     <title>Senior Software Engineer · Ethan Wang</title>
     <link rel="icon" type="image/svg+xml" href="/assets/ew-mark.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Figtree:wght@400;500;600;700;800&family=Jost:wght@200;300;400&display=swap" rel="stylesheet" />
     <script>
-      // Apply the saved theme before first paint so light mode does not flash dark.
+      // Apply the saved theme before first paint so the page does not flash.
       try {
         const saved = localStorage.getItem("ethan.theme");
-        const light = saved === "light" || (saved === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
-        if (light) document.documentElement.dataset.theme = "light";
+        if (saved === "light" || saved === "contrast") document.documentElement.dataset.theme = saved;
       } catch (e) {}
     </script>
   </head>
   <body>
     <div id="root"></div>
-    <noscript>This portfolio needs JavaScript to load the pages and the career route map.</noscript>
+    <noscript>This portfolio needs JavaScript to load the pages and the career chart.</noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

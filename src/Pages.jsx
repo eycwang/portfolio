@@ -1,26 +1,13 @@
 import { useState } from "react";
 import { Art } from "./Art.jsx";
-import { Atlas } from "./atlas/Atlas.jsx";
+import { ChartHero } from "./chart/ChartHero.jsx";
 import { BEYOND, EXPERTISE, NEXT, PIPELINE, PRINCIPLES, PROFILE, STAGES, stops } from "./content.js";
 
 const allGroups = "All";
 const groups = [allGroups, ...new Set(STAGES.map(({ group }) => group))];
 const newestFirst = [...STAGES].reverse();
 const stageIds = new Set(STAGES.map(({ id }) => id));
-const photo = (file) => `${import.meta.env.BASE_URL}${file}`;
-
-function Portrait() {
-  return (
-    <figure className="portrait">
-      <picture>
-        <source media="(max-width: 57rem)" srcSet={photo("ethan-avatar.webp")} width="480" height="480" />
-        <img src={photo("ethan-portrait.webp")} width="640" height="800"
-          alt="Ethan Wang speaking on a panel, holding a microphone" fetchPriority="high" />
-      </picture>
-      <figcaption><span className="live-dot" aria-hidden="true" />{PROFILE.name} · {PROFILE.role}</figcaption>
-    </figure>
-  );
-}
+const photo = (file) => `${import.meta.env.BASE_URL}${file}`; // About page avatar
 
 function Chips({ items, label }) {
   return (
@@ -46,33 +33,11 @@ function StageCard({ stage }) {
   );
 }
 
-function Headline({ text }) {
-  // Colour the closing full stop with the signal colour, like the template.
-  const end = text.endsWith(".") ? text.length - 1 : text.length;
-  return <h1>{text.slice(0, end)}{end < text.length && <span>.</span>}</h1>;
-}
-
 export function HomePage() {
   const selected = ["tiktok", "care"].map((id) => STAGES.find((stage) => stage.id === id));
   return (
     <>
-      <div className="front-section">
-        <div className="shell front">
-          <div className="front-copy">
-            <p className="eyebrow"><span className="signal-line" aria-hidden="true" />{PROFILE.eyebrow}</p>
-            <Headline text={PROFILE.headline} />
-            <p className="intro">{PROFILE.summaryShort}</p>
-            <div className="actions">
-              <a className="button primary" href="#experience">View experience</a>
-              <a className="button secondary" href="#route">Browse the route</a>
-            </div>
-          </div>
-          <Portrait />
-        </div>
-      </div>
-      <section className="route-band" id="route" aria-label="Career route map">
-        <Atlas />
-      </section>
+      <ChartHero />
       <section className="shell section" aria-labelledby="recent-title">
         <div className="section-title">
           <div><p className="eyebrow">Experience</p><h2 id="recent-title">Selected work</h2></div>
