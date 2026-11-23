@@ -75,8 +75,10 @@ export class Flock {
       const dx = b[0] - a[0], dy = b[1] - a[1], m = Math.hypot(dx, dy);
       return !m || m > .3 ? [1, 0] : [dx / m, dy / m];
     });
+    let ex = 0, ey = 0;
+    for (const [px, py] of points) { ex = Math.max(ex, Math.abs(px)); ey = Math.max(ey, Math.abs(py)); }
     const f32 = () => new Float32Array(count);
-    this.form = { shape, cx, cy, size, dt: 0, points, tangents, sx: f32(), sy: f32(), svx: f32(), svy: f32(), tx: f32(), ty: f32(), placed: false };
+    this.form = { shape, cx, cy, size, ex: ex * size, ey: ey * size, dt: 0, points, tangents, sx: f32(), sy: f32(), svx: f32(), svy: f32(), tx: f32(), ty: f32(), placed: false };
     // the agents nearest the shape take its slots, matched by angle so paths don't cross
     const order = Array.from({ length: this.n }, (_, i) => i)
       .sort((a, b) => ((this.x[a] - cx) ** 2 + (this.y[a] - cy) ** 2) - ((this.x[b] - cx) ** 2 + (this.y[b] - cy) ** 2))
@@ -160,7 +162,7 @@ export class Flock {
       heads[r * cols + c] = i;
     }
     // in free flight, now and then a random agent gets excited, starting a ripple
-    if (free && t % 260 === 40) EX[(Math.random() * n) | 0] = 1;
+    if (free && !form && t % 260 === 40) EX[(Math.random() * n) | 0] = 1;
 
     for (let i = 0; i < n; i += 1) {
       const s = SL[i], x = X[i], y = Y[i], layer = i % 3;
@@ -199,9 +201,13 @@ export class Flock {
         } else if (form) {
           // agents outside the shape circle it in a loose ring
           const dx = x - form.cx, dy = y - form.cy, d = Math.hypot(dx, dy) + .01;
-          const rho = ringIn + ringBand * ((i * .6180339) % 1);
+          // the figure keeps a clear zone (an oval round it and the caption under it): the ring
+          // always runs just outside it, and anyone inside drifts out, so the figure reads cleanly
+          const edge = 1 / Math.hypot(dx / d / (form.ex + 16), dy / d / (dy < 0 ? form.ey + 16 : form.ey + 46));
+          const rho = Math.max(ringIn + ringBand * ((i * .6180339) % 1), edge + 12);
           const pull = (rho - d) * .0022;
           fx += dx / d * pull - dy / d * .045; fy += dy / d * pull + dx / d * .045;
+          if (fw > .2 && d < edge) { const push = (1 - d / edge) * .6 * fw; fx += dx / d * push; fy += dy / d * push; }
         } else {
           fx += (lead.x - x) * .0002; fy += (lead.y - y) * .0008;
         }
@@ -298,8 +304,8 @@ export class Flock {
   draw(g, colors, sizeScale = 1) {
     const { n, x: X, y: Y, hx: HX, hy: HY, z: Z, slot: SL, vx: VX, vy: VY, excite: EX, turn: TR } = this;
     const form = this.form, fw = this.fw;
-    const chevron = (i, ox = 0, oy = 0) => {
-      const len = (2.2 + Z[i] * 6.6) * sizeScale, wid = len * .5;
+    const chevron = (i, ox = 0, oy = 0, fixed = 0) => {
+      const len = fixed || (2.2 + Z[i] * 6.6) * sizeScale, wid = len * .5;
       let hx = HX[i], hy = HY[i];
       const hl = Math.hypot(hx, hy) || 1;
       hx /= hl; hy /= hl;
@@ -315,7 +321,24 @@ export class Flock {
     g.strokeStyle = colors.shade;
     g.lineWidth = 1.7;
     g.beginPath();
-    for (let i = 0; i < n; i += 1) chevron(i, 1.5 + Z[i] * 9, 2 + Z[i] * 13);
+    const held = form && fw > .6;
+    // chevrons in a figure scale with it, so a small figure is still a clean outline
+    const formedLen = form ? Math.min(5.6, Math.max(3, form.size / 13)) : 0;
+    const formed = (i) => held && SL[i] >= 0;
+    // while a figure is held, chevrons passing through its clear zone are drawn faint
+    const faint = new Uint8Array(n);
+    if (held) {
+      for (let i = 0; i < n; i += 1) {
+        if (SL[i] >= 0) continue;
+        const dx = X[i] - form.cx, dy = Y[i] - form.cy;
+        if (Math.hypot(dx / (form.ex + 16), dy / (dy < 0 ? form.ey + 16 : form.ey + 46)) < 1.05) faint[i] = 1;
+      }
+    }
+    for (let i = 0; i < n; i += 1) {
+      if (faint[i]) continue;
+      const inFigure = form && SL[i] >= 0, lift = inFigure ? 1 - .85 * fw : 1;
+      chevron(i, (1.5 + Z[i] * 9) * lift, (2 + Z[i] * 13) * lift, inFigure && held ? formedLen : 0);
+    }
     g.stroke();
     // faint speed streaks behind fast agents
     g.strokeStyle = colors.particle;
@@ -330,16 +353,32 @@ export class Flock {
     }
     g.stroke();
     // three depth layers; excited or sharply turning agents in the accent ink
-    const accent = (i) => EX[i] > .45 || TR[i] > .075;
+    // while a figure is held, only real excitement (the pointer scattering them) lights up in
+    // the accent, not the tight turns of the ring circling it
+    const accent = (i) => EX[i] > .45 || (!held && TR[i] > .075);
     for (let layer = 0; layer < 3; layer += 1) {
       g.lineWidth = 1.05 + layer * .25;
       g.globalAlpha = .56 + layer * .22;
       for (const ink of [0, 1]) {
         g.strokeStyle = ink ? colors.signal : colors.particle;
         g.beginPath();
-        for (let i = layer; i < n; i += 3) if ((accent(i) ? 1 : 0) === ink) chevron(i);
+        for (let i = layer; i < n; i += 3) if (!formed(i) && !faint[i] && (accent(i) ? 1 : 0) === ink) chevron(i);
         g.stroke();
       }
+    }
+    if (held) {
+      g.globalAlpha = .16;
+      g.lineWidth = 1;
+      g.strokeStyle = colors.particle;
+      g.beginPath();
+      for (let i = 0; i < n; i += 1) if (faint[i]) chevron(i);
+      g.stroke();
+      g.globalAlpha = .55 + .45 * fw;
+      g.lineWidth = formedLen > 4.5 ? 1.5 : 1.2;
+      g.strokeStyle = colors.particle;
+      g.beginPath();
+      for (let i = 0; i < n; i += 1) if (formed(i)) chevron(i, 0, 0, formedLen);
+      g.stroke();
     }
     // a glint sweeps across a formed shape
     if (form && fw > .6) {
@@ -349,7 +388,8 @@ export class Flock {
       for (let i = 0; i < n; i += 1) {
         if (SL[i] < 0) continue;
         const v = Math.sin((X[i] * .9 + Y[i] * .45) * .028 - this.t * .11 + (i % 7) * .4);
-        if (v > .975) { g.moveTo(X[i] + 2.2, Y[i]); g.arc(X[i], Y[i], 2.2, 0, Math.PI * 2); }
+        const r = formedLen * .4;
+        if (v > .975) { g.moveTo(X[i] + r, Y[i]); g.arc(X[i], Y[i], r, 0, Math.PI * 2); }
       }
       g.fill();
     }

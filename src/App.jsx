@@ -1,15 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PROFILE, stops } from "./content.js";
 import { HomePage, ExperiencePage, PageHeader, StopPage } from "./Pages.jsx";
-import { readSetting, storeSetting } from "./settings.js";
 
-const themeKey = "ethan.theme";
-const themeOptions = [
-  { value: "dark", label: "Dark theme", icon: <path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z" fill="currentColor" /> },
-  { value: "light", label: "Light theme", icon: <><circle cx="12" cy="12" r="3.6" fill="none" stroke="currentColor" strokeWidth="1.7" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></> },
-  { value: "contrast", label: "High contrast theme", icon: <><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M12 4a8 8 0 010 16z" fill="currentColor" /></> },
-];
-const themeColors = { dark: "#0c1f3d", light: "#f3efe6", contrast: "#000000" };
 // The header nav runs along a route line, like the chart: Experience, then every waypoint.
 const navItems = [{ id: "experience", nav: "Experience" }, ...stops.filter((s) => s.nav)];
 
@@ -18,21 +10,23 @@ function subscribeToHash(callback) {
   return () => window.removeEventListener("hashchange", callback);
 }
 
-// EW monogram: the E's top bar runs straight into the W, one continuous stroke.
-export function Monogram() {
+// The mark: three chevrons flying in formation, the same glyph the swarm flies. The lead
+// chevron is in the accent; two wingmen trail it. No letters, no name.
+export function BrandMark() {
   return (
-    <svg className="monogram" viewBox="0 0 48 48" aria-hidden="true">
-      <path d="M19.5 24H12.5M21 35H12.5V13H25.5L29.6 35L33.8 20.5L38 35L42.2 13" fill="none"
-        stroke="currentColor" strokeWidth="4.4" strokeLinecap="square" strokeLinejoin="miter" strokeMiterlimit="4" />
+    <svg className="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+      <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <path className="brand-lead" d="M14.5 23L24 12.5L33.5 23" strokeWidth="4.4" />
+        <path d="M7.5 34.5L14 27.5L20.5 34.5M27.5 34.5L34 27.5L40.5 34.5" stroke="currentColor" strokeWidth="3.6" />
+      </g>
     </svg>
   );
 }
 
 function Brand() {
   return (
-    <a className="brand" href="#home">
-      <span className="brand-symbol" aria-hidden="true"><Monogram /></span>
-      {PROFILE.name}
+    <a className="brand" href="#home" aria-label="Home">
+      <span className="brand-symbol"><BrandMark /></span>
     </a>
   );
 }
@@ -60,7 +54,7 @@ function RouteNav({ current, onNavigate }) {
   );
 }
 
-function Header({ route, theme, onThemeChange }) {
+function Header({ route }) {
   const [open, setOpen] = useState(false);
   const current = route === "home" ? null : route;
   useEffect(() => setOpen(false), [route]);
@@ -70,12 +64,6 @@ function Header({ route, theme, onThemeChange }) {
         <Brand />
         <nav className="main-nav" aria-label="Main navigation"><RouteNav current={current} /></nav>
         <div className="header-actions">
-          <div className="themes" role="group" aria-label="Color theme">
-            {themeOptions.map(({ value, label, icon }) => (
-              <button key={value} type="button" aria-label={label} title={label} aria-pressed={theme === value}
-                onClick={() => onThemeChange(value)}><svg viewBox="0 0 24 24" aria-hidden="true">{icon}</svg></button>
-            ))}
-          </div>
           <button type="button" className="menu-toggle" aria-expanded={open} aria-controls="menu-panel" onClick={() => setOpen((o) => !o)}>
             <span aria-hidden="true" />{open ? "Close" : "Menu"}
           </button>
@@ -106,17 +94,8 @@ export function App() {
   const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash.slice(1));
   const route = !hash || ["top", "waypoints", "route"].includes(hash) ? "home" : hash;
   const stop = stops.find(({ id }) => id === route);
-  const [theme, setTheme] = useState(() => {
-    const saved = readSetting(themeKey);
-    return themeOptions.some(({ value }) => value === saved) ? saved : "dark";
-  });
   const mainRef = useRef(null);
   const lastRoute = useRef(route);
-
-  useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]').content = themeColors[theme];
-  }, [theme]);
 
   useEffect(() => {
     const title = route === "home" ? PROFILE.role : route === "experience" ? "Experience" : stop?.label ?? "Page unavailable";
@@ -133,11 +112,6 @@ export function App() {
     return () => cancelAnimationFrame(frame);
   }, [hash, route]);
 
-  function changeTheme(value) {
-    storeSetting(themeKey, value);
-    setTheme(value);
-  }
-
   let page;
   if (route === "home") page = <HomePage />;
   else if (route === "experience") page = <ExperiencePage />;
@@ -151,7 +125,7 @@ export function App() {
         event.preventDefault();
         mainRef.current.focus();
       }}>Skip to content</a>
-      <Header route={route} theme={theme} onThemeChange={changeTheme} />
+      <Header route={route} />
       <main key={route} id="main" ref={mainRef} tabIndex={-1}>{page}</main>
       <Footer />
     </>

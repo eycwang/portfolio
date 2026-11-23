@@ -1,7 +1,6 @@
-import { useState } from "react";
-import { Art } from "./Art.jsx";
+import { useEffect, useState } from "react";
 import { ChartHero } from "./chart/ChartHero.jsx";
-import { BEYOND, EXPERTISE, LICENSES, NEXT, PIPELINE, PRINCIPLES, PROFILE, STAGES, stops } from "./content.js";
+import { BEYOND, EXPERTISE, NEXT, PIPELINE, PRINCIPLES, PROFILE, REFERENCE_SHOTS, STAGES, STAGE_SHOTS, stops } from "./content.js";
 
 const allGroups = "All";
 const groups = [allGroups, ...new Set(STAGES.map(({ group }) => group))];
@@ -17,11 +16,17 @@ function Chips({ items, label }) {
   );
 }
 
+/** A real screenshot of the stage's official page. */
+function StageShot({ id, eager = false }) {
+  const { src, alt, position } = STAGE_SHOTS[id];
+  return <img className="shot" src={photo(src)} alt={alt} loading={eager ? "eager" : "lazy"} decoding="async" style={{ objectPosition: position }} />;
+}
+
 function StageCard({ stage }) {
   const href = `#${stage.id}`;
   return (
     <article className="article-card has-art">
-      <a className="card-art" href={href} tabIndex={-1} aria-hidden="true"><Art name={stage.id} /></a>
+      <a className="card-art" href={href} tabIndex={-1} aria-hidden="true"><StageShot id={stage.id} /></a>
       <div className="card-body">
         <p className="eyebrow">{stage.type} <span aria-hidden="true">·</span> {stage.when}</p>
         <h3><a href={href}>{stage.org}</a></h3>
@@ -57,7 +62,7 @@ export function HomePage() {
             <p>{PIPELINE.caption}</p>
             <a className="button primary" href="#pipeline">Explore the pipeline</a>
           </div>
-          <FlowArt />
+          <PipelineShots />
         </div>
       </section>
       <section className="shell section" id="route-index" aria-labelledby="waypoints-title">
@@ -76,15 +81,18 @@ export function HomePage() {
   );
 }
 
-function FlowArt() {
+/** The pipeline, step by step, each step with a real screenshot of a public page about it. */
+function PipelineShots() {
   return (
-    <div className="flow-art" aria-hidden="true">
-      <ol>
-        {PIPELINE.steps.map((step, index) => (
-          <li key={step.id}><i /><span className="flow-index">{String(index + 1).padStart(2, "0")}</span>{step.title}</li>
-        ))}
-      </ol>
-    </div>
+    <ol className="pipeline-shots" aria-label={`${PIPELINE.title}, step by step`}>
+      {PIPELINE.steps.map((step, index) => (
+        <li key={step.id}>
+          <img src={photo(REFERENCE_SHOTS[step.id].src)} alt={REFERENCE_SHOTS[step.id].alt} loading="lazy" decoding="async" />
+          <span className="flow-index" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+          <span><strong>{step.title}</strong><small>{step.description}</small></span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -141,7 +149,7 @@ function StagePage({ id }) {
   return (
     <>
       <PageHeader section={`${stage.type} · ${stage.when}`} title={stage.org} intro={stage.summary} />
-      <figure className="stage-art"><Art name={stage.id} label={`Illustration for ${stage.org}: ${stage.flow}`} /></figure>
+      <figure className="stage-art"><StageShot id={stage.id} eager /></figure>
       <div className="stage-layout">
         <div className="prose">
           <p className="eyebrow">{stage.role}</p>
@@ -170,7 +178,7 @@ function PipelinePage() {
       <div className="topic-grid">
         {PIPELINE.steps.map((step, index) => (
           <article className="topic-card" key={step.id}>
-            <div className="topic-art has-art"><Art name={step.id} /></div>
+            <Photos items={[REFERENCE_SHOTS[step.id]]} />
             <div className="topic-body">
               <p className="eyebrow">Step {String(index + 1).padStart(2, "0")}</p>
               <h2>{step.title}</h2><p>{step.description}</p>
@@ -191,7 +199,7 @@ function ExpertisePage() {
       <div className="topic-grid">
         {EXPERTISE.map((area, index) => (
           <article className="topic-card" key={area.id}>
-            <div className="topic-art has-art"><Art name={area.id} /></div>
+            <Photos items={[REFERENCE_SHOTS[area.id]]} />
             <div className="topic-body">
               <p className="eyebrow">0{index + 1}</p>
               <h2>{area.title}</h2><p>{area.text}</p>
@@ -209,14 +217,13 @@ function ExpertisePage() {
   );
 }
 
-/** One or more photos in a card's banner, each with a small credit on it. */
+/** One or more photos in a card's banner. */
 function Photos({ items }) {
   return (
     <div className={`topic-art topic-photos${items.length > 1 ? " is-pair" : ""}`}>
-      {items.map(({ src, alt, position, credit }) => (
+      {items.map(({ src, alt, position }) => (
         <figure key={src}>
           <img src={photo(src)} alt={alt} loading="lazy" decoding="async" style={position ? { objectPosition: position } : undefined} />
-          <figcaption><a href={credit.href} target="_blank" rel="noopener">{credit.by}</a> · {credit.license}</figcaption>
         </figure>
       ))}
     </div>
@@ -225,13 +232,11 @@ function Photos({ items }) {
 
 function BeyondPage() {
   const { skyline, photography, walks, reading, games } = BEYOND.photos;
-  const credits = [...skyline.credits, ...[photography, walks, reading, games].flat().map(({ credit }) => credit)];
   return (
     <>
       <div className="beyond-hero">
         <div className="beyond-sky" role="img" aria-label={skyline.alt}>
-          <img className="sky-dusk" src={photo(skyline.dusk)} alt="" decoding="async" />
-          <img className="sky-day" src={photo(skyline.day)} alt="" loading="lazy" decoding="async" />
+          <img src={photo(skyline.dusk)} alt="" decoding="async" />
         </div>
         <PageHeader section="Beyond work" title="Off the clock." intro={BEYOND.intro} />
       </div>
@@ -259,62 +264,52 @@ function BeyondPage() {
           <div className="topic-body"><h2>Film & games</h2><p>{BEYOND.also}</p></div>
         </article>
       </div>
-      <section className="photo-credits" aria-labelledby="photo-credits-title">
-        <h2 id="photo-credits-title">Photo credits</h2>
-        <ul>
-          {credits.map(({ what, by, license, href }) => (
-            <li key={href}>
-              <a href={href} target="_blank" rel="noopener">{what}</a> by {by},{" "}
-              <a href={LICENSES[license]} target="_blank" rel="noopener">{license}</a>, via Wikimedia Commons
+    </>
+  );
+}
+
+const SOCIAL = [
+  { label: "GitHub", href: PROFILE.github, icon: <path fill="currentColor" d="M12 1.5a10.5 10.5 0 0 0-3.32 20.46c.53.1.72-.22.72-.5v-1.86c-2.92.64-3.54-1.24-3.54-1.24-.48-1.21-1.17-1.53-1.17-1.53-.95-.65.08-.64.08-.64 1.05.08 1.6 1.08 1.6 1.08.94 1.6 2.46 1.14 3.06.87.1-.68.37-1.14.66-1.4-2.33-.27-4.78-1.17-4.78-5.18 0-1.15.41-2.08 1.08-2.82-.11-.27-.47-1.33.1-2.78 0 0 .88-.28 2.89 1.08a10 10 0 0 1 5.26 0c2-1.36 2.88-1.08 2.88-1.08.57 1.45.21 2.51.11 2.78.67.74 1.08 1.67 1.08 2.82 0 4.02-2.46 4.9-4.8 5.16.38.33.72.97.72 1.96v2.9c0 .28.19.61.73.5A10.5 10.5 0 0 0 12 1.5z" /> },
+  { label: "LinkedIn", href: PROFILE.linkedin, icon: <><rect x="2" y="2" width="20" height="20" rx="3.5" fill="currentColor" /><g fill="var(--panel)"><circle cx="7.3" cy="7.4" r="1.6" /><rect x="5.9" y="9.7" width="2.8" height="8.6" rx=".3" /><path d="M10.8 9.7h2.7v1.2c.45-.8 1.45-1.4 2.85-1.4 2.5 0 3.15 1.6 3.15 3.75v5.05h-2.8v-4.5c0-1.15-.3-1.95-1.45-1.95-1.25 0-1.65.9-1.65 2.05v4.4h-2.8z" /></g></> },
+];
+
+function ContactPage() {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  async function copyEmail() {
+    try {
+      await navigator.clipboard.writeText(PROFILE.email);
+      setCopied(true);
+    } catch {
+      window.location.href = `mailto:${PROFILE.email}`; // no clipboard access: open the mail app instead
+    }
+  }
+
+  return (
+    <>
+      <PageHeader section="Contact" title="Say hi." intro="Email is the quickest way to reach me." />
+      <section className="panel contact-panel">
+        <p className="eyebrow">Email</p>
+        <a className="contact-email" href={`mailto:${PROFILE.email}`}>{PROFILE.email}</a>
+        <div className="actions">
+          <a className="button primary" href={`mailto:${PROFILE.email}`}>Send an email</a>
+          <button type="button" className="button secondary" onClick={copyEmail} aria-live="polite">{copied ? "Copied" : "Copy address"}</button>
+          {PROFILE.resume && <a className="button secondary" href={PROFILE.resume} target="_blank" rel="noopener">Résumé</a>}
+        </div>
+        <ul className="social" aria-label="Elsewhere">
+          {SOCIAL.map(({ label, href, icon }) => (
+            <li key={label}>
+              <a href={href} target="_blank" rel="noopener" aria-label={`${label}: ${href.replace(/^https?:\/\/(www\.)?/, "")}`} title={label}>
+                <svg viewBox="0 0 24 24" aria-hidden="true">{icon}</svg>
+              </a>
             </li>
           ))}
         </ul>
-      </section>
-    </>
-  );
-}
-
-function AboutPage() {
-  return (
-    <>
-      <PageHeader section="About" title={`${PROFILE.name}.`} intro={PROFILE.summary} />
-      <div className="about-grid">
-        <section className="panel">
-          <figure className="about-portrait">
-            <img src={photo("ethan-portrait.webp")} width="640" height="800" alt="Ethan Wang speaking into a microphone on a panel" loading="lazy" decoding="async" />
-          </figure>
-          <h2>At a glance</h2>
-          <dl>
-            {PROFILE.stats.map(({ value, label }) => <div key={value}><dt>{value}</dt><dd>{label}</dd></div>)}
-          </dl>
-        </section>
-        <section className="panel">
-          <h2>Principles</h2>
-          <ol className="principles">{PRINCIPLES.map((principle) => <li key={principle}>{principle}</li>)}</ol>
-          <div className="actions">
-            <a className="button primary" href={PROFILE.linkedin} target="_blank" rel="noopener">LinkedIn</a>
-            <a className="button secondary" href="#experience">View experience</a>
-            <button type="button" className="button secondary" onClick={() => window.print()}>Print overview</button>
-          </div>
-        </section>
-      </div>
-    </>
-  );
-}
-
-function ContactPage() {
-  return (
-    <>
-      <PageHeader section="Contact" title="Say hi." intro="Say hi on LinkedIn." />
-      <section className="panel contact-panel">
-        <p className="eyebrow">LinkedIn</p>
-        <a className="contact-handle" href={PROFILE.linkedin} target="_blank" rel="noopener">
-          {PROFILE.linkedin.replace(/^https?:\/\/(www\.)?/, "")}
-        </a>
-        <div className="actions">
-          <a className="button primary" href={PROFILE.linkedin} target="_blank" rel="noopener">Say hi on LinkedIn</a>
-          {PROFILE.resume && <a className="button secondary" href={PROFILE.resume} target="_blank" rel="noopener">Résumé</a>}
-        </div>
       </section>
     </>
   );
@@ -324,7 +319,6 @@ const stopPages = {
   pipeline: PipelinePage,
   expertise: ExpertisePage,
   beyond: BeyondPage,
-  about: AboutPage,
   contact: ContactPage,
 };
 

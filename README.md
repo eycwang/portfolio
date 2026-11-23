@@ -2,7 +2,7 @@
 
 Personal portfolio for Ethan Wang, Senior Software Engineer on AI Governance at TikTok. It's built with React and Vite in an aeronautical-chart style.
 
-The homepage is a full-width **career chart**: navy chart paper with terrain, a lat/long grid, airspace markings and the glowing career route (UC Davis → BugSwarm → Amazon internships → Music for Artists → Amazon Care → TikTok, then the rest of the site). A swarm of 270–720 chevron agents (one per ~1,650 px² of chart, at most 420 on phones) flies over it.
+The homepage is a full-width **career chart**: navy chart paper with terrain, a grid, airspace markings and the glowing career route (UC Davis → BugSwarm → Amazon internships → Music for Artists → Amazon Care → TikTok, then the rest of the site). A swarm of 270–720 chevron agents (one per ~1,650 px² of chart, at most 420 on phones) flies over it.
 
 ## How the swarm moves
 
@@ -17,16 +17,15 @@ The simulation runs in fixed 1/60 s steps, so it moves the same on 60 Hz and 120
 | Predator | The pointer (or, in free flight, a roaming predator) pushes chevrons within 140 px away and excites those within 90 px. It also dents a formed shape, which closes again behind it. |
 | Route | A leader flies the route at 4.1 (2.9 on phones) and runs back to the start 2.8× faster. The flock is pulled toward it by 0.0011 × the distance, so it streams out behind. |
 | Combine | At a stop the leader waits until the flock's center is within 2.4× the shape size of the hold (or ~3 s). Then the chevrons nearest the hold take slots spaced ~3.2 px along the stop's outline (book, bug, shield, waves, …), up to 62% of the flock, matched by angle so paths don't cross. The shape fades in over ~0.75 s. When it locks, the stop flashes and a ring of light bursts from it. |
-| Hold | The shape holds for ~5 s where it formed. Most shapes breathe (about 2% every ~3 s), the equalizer's bars rise and fall to their own beat, and the pipeline's waves roll to the right. The other chevrons circle it in a ring band sized to the open space around the hold, so the ring never runs into an edge. |
+| Hold | The shape holds for ~5 s where it formed. Most shapes breathe (about 2% every ~3 s), the equalizer's bars rise and fall to their own beat, and the pipeline's waves roll to the right. The other chevrons circle it in a ring band sized to the open space around the hold, so the ring never runs into an edge. The shape keeps a clear oval round itself and its caption: the ring runs just outside it, and any chevron passing through is drawn faint. A held shape is drawn as one crisp outline (its chevrons scale with it, so phones get clean icons too), and the turn-highlight accent pauses while it holds. |
 | Light pulses | Three pulses (two on phones) run the route at 4.4 and flash each stop they pass. They don't push the swarm. |
-| % aligned | The live stat is the flock's polarization: the length of the average heading. 100% means every chevron flies the same way; a flock milling in a ring reads near 0. |
 
 Modes (controls under the hero):
 - **Fly the route:** the leader flies stop to stop, and the swarm forms each stop's shape. Switching back from free flight picks the route up at the stop nearest the swarm.
-- **Free flight:** the swarm wanders the open chart, harried by a roaming predator or the pointer. Hovering a waypoint forms its shape.
-- **Pause / Play.** Live stats show the agent count and the % aligned.
+- **Free flight** (the default when the page opens): the swarm wanders the open chart, harried by a roaming predator or the pointer. Hovering a waypoint forms its shape.
+- **Pause / Play.**
 
-The hold spot for each shape is chosen automatically: the nearby position with the most open space around it that keeps the shape fully on the chart and clear of the headline (`holdFor` in `src/chart/engine.js`).
+The hold spot for each shape is chosen automatically: the nearby position with the most open space around it that keeps the shape and its caption fully on the chart and clear of the headline and the waypoint labels (`holdFor` in `src/chart/engine.js`). Where the chart is too crowded for that, any label the held shape covers fades out until it releases.
 
 ## Pages
 
@@ -37,11 +36,10 @@ The hold spot for each shape is chosen automatically: the nearby position with t
 | `#davis` `#research` `#intern` `#music` `#care` `#tiktok` | One page per career stage: role, what was built, stack |
 | `#pipeline` | The AI governance pipeline, step by step (illustrative) |
 | `#expertise` | Four areas with the full toolkit, plus principles |
-| `#beyond` | Photography, favorite walks, reading, film & games, over a Seattle skyline, with photo credits |
-| `#about` | Summary, key numbers, principles, LinkedIn |
-| `#contact` | LinkedIn |
+| `#beyond` | Photography, favorite walks, reading, film & games, over a Seattle skyline |
+| `#contact` | Email address (send or copy), plus GitHub and LinkedIn icons |
 
-The header nav runs along a route line, with the current page marked by a swarm icon (a menu button below 1280px). Dark, light and high-contrast themes are in the header. Links like `#tiktok` open a page directly, with no server routing rules needed.
+The header nav runs along a route line, with the current page marked by a swarm icon (a menu button below 1280px). The site has one dark navy theme. Links like `#tiktok` open a page directly, with no server routing rules needed.
 
 ## Run locally
 
@@ -58,10 +56,11 @@ npm run preview  # http://127.0.0.1:4175
 
 - `src/content.js`: all content (profile, career stages, expertise, principles, pipeline, beyond work), the chart waypoints (position, label, map symbol, airspace decoration, swarm shape) and the hero phrases.
 - `src/chart/`: the career chart. `ChartHero.jsx` holds the waypoints, headline and controls; `engine.js` draws the chart and runs the route and pulses; `flock.js` is the swarm; `shapes.js` holds the outlines the swarm combines into and how the moving ones (equalizer, waves) play while they hold.
-- `src/Pages.jsx`: the pages. `src/App.jsx`: header, route-line nav, themes, routing.
-- `src/Art.jsx`: generated SVG illustrations (one per career stage, pipeline step, expertise area and beyond-work topic). They use the theme's CSS variables, so they follow every theme automatically.
-- Photos: `public/ethan-avatar.webp` (hero intro) and `public/ethan-portrait.webp` (About page) are Ethan's own. `public/beyond/` holds openly licensed stand-in photos from Wikimedia Commons for the Beyond work page (Seattle skyline backdrop, street photography, Discovery Park, a programming bookshelf, Dota 2 at The International in Seattle). Their credits and licenses live in `BEYOND.photos` in `src/content.js` and are shown on the page. CC BY and CC BY-SA photos must keep their credit. To use Ethan's own shots, replace the files and update or remove the credits.
-- `src/styles.css`: theme tokens (dark / light / contrast), header, chart hero and all page styles.
+- `src/Pages.jsx`: the pages. `src/App.jsx`: header, route-line nav, routing.
+- Stage screenshots: `public/work/` holds a real screenshot of each career stage's official page (UC Davis in June 2017 and Amazon Care in 2021 from the Internet Archive, BugSwarm, Amazon internships, Amazon Music for Artists, TikTok's Transparency Center). They're shown on the stage cards and stage pages; `STAGE_SHOTS` in `src/content.js` sets each one's alt text and framing.
+- Reference screenshots: `public/reference/` holds real screenshots of public pages for the pipeline steps (C2PA content provenance, the U.S. Copyright Office on AI, NIST's AI Risk Management Framework, the Oversight Board's independent review, the EU DSA Transparency Database) and of a tool from each expertise area (Apache Kafka, gRPC, LangChain, Kubernetes). The pipeline ones also appear, step by step, in the home page's pipeline band. `REFERENCE_SHOTS` in `src/content.js` sets their alt text.
+- Photos: `public/beyond/` holds photos from Wikimedia Commons for the Beyond work page: the Seattle skyline at dusk behind the heading, street photography, Discovery Park, a programming bookshelf, and Dota 2 at The International in Seattle. The site shows no credits. Each photo's source and license is recorded in `BEYOND.photos` in `src/content.js`. The CC BY and CC BY-SA ones ask for credit when published. To use Ethan's own shots, replace the files.
+- `src/styles.css`: colour tokens, header, chart hero and all page styles.
 
 Role details and the "est." figures come from Ethan's résumé, which labels them as estimates. The "Beyond work" details come from the persona notes' scenario section; confirm them with Ethan before publishing.
 

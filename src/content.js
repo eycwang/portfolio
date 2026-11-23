@@ -16,12 +16,13 @@ export const PROFILE = {
   headline: "I build the pipelines that keep AI systems trustworthy at scale.",
   summary:
     "Seven years of data, backend and evaluation systems at TikTok and Amazon. I care about systems that stay correct when traffic spikes, records arrive late and the model is unsure. That means idempotent, observable and boring in the best way.",
-  summaryShort: "Seven years of data, backend and evaluation systems at TikTok and Amazon, built to stay correct under real-world load.",
   stats: [
     { value: "7+", label: "years shipping production systems" },
     { value: "TikTok · Amazon", label: "AI governance, health & music analytics" },
     { value: "ICSE ’19", label: "co-author, BugSwarm" },
   ],
+  email: "ethan.w9611@outlook.com", // the way to get in touch
+  github: "https://github.com/eycwang",
   linkedin: "https://www.linkedin.com/in/eycwang",
   resume: "", // e.g. "Ethan_Wang_Resume.pdf" placed in /public. Hidden while empty.
 };
@@ -128,6 +129,31 @@ export const STAGES = [
   },
 ];
 
+// Real screenshots of each stage's official page (in public/work/), shown on the stage cards
+// and stage pages. UC Davis and Amazon Care come from the Internet Archive (June 2017, 2021).
+export const STAGE_SHOTS = {
+  davis: { src: "work/davis.webp", alt: "The UC Davis homepage in June 2017, congratulating the graduating class", position: "50% 62%" },
+  research: { src: "work/research.webp", alt: "The BugSwarm website: a dataset of thousands of real software bugs and their fixes", position: "50% 55%" },
+  intern: { src: "work/intern.webp", alt: "Amazon's Internships for Students page on amazon.jobs", position: "50% 45%" },
+  music: { src: "work/music.webp", alt: "The Amazon Music for Artists website: tools and insights for artists and their teams", position: "50% 50%" },
+  care: { src: "work/care.webp", alt: "The Amazon Care homepage in 2021: virtual primary and urgent care from home", position: "50% 52%" },
+  tiktok: { src: "work/tiktok.webp", alt: "TikTok's Transparency Center: Our commitments in action", position: "50% 42%" },
+};
+
+// Real screenshots of public pages about each pipeline step, and of a tool from each expertise
+// area's stack (in public/reference/), shown on the pipeline and expertise cards.
+export const REFERENCE_SHOTS = {
+  intake: { src: "reference/intake.webp", alt: "The C2PA website: an open standard, called Content Credentials, for showing where digital content came from" },
+  detect: { src: "reference/detect.webp", alt: "The U.S. Copyright Office's page on copyright and artificial intelligence" },
+  score: { src: "reference/score.webp", alt: "NIST's AI Risk Management Framework page" },
+  route: { src: "reference/route.webp", alt: "The Oversight Board website, where people can appeal content decisions for independent review" },
+  decide: { src: "reference/decide.webp", alt: "The EU DSA Transparency Database of platforms' moderation decisions" },
+  data: { src: "reference/data.webp", alt: "The Apache Kafka website" },
+  backend: { src: "reference/backend.webp", alt: "The gRPC website" },
+  ai: { src: "reference/ai.webp", alt: "The LangChain website" },
+  platform: { src: "reference/platform.webp", alt: "The Kubernetes website" },
+};
+
 export const NEXT = {
   label: "Next",
   org: "Staff-level tech lead",
@@ -202,15 +228,15 @@ export const BEYOND = {
     ["Project Hail Mary", "Andy Weir"],
   ],
   also: "Favorite film: Interstellar. Games: Civilization VI and Dota 2.",
-  // Openly licensed photos from Wikimedia Commons (in public/beyond/), credited on the page.
-  // They are stand-ins: swap in Ethan's own shots by replacing the files and the credits.
+  // Photos from Wikimedia Commons (in public/beyond/). Their sources and licenses are kept
+  // here for reference and are not shown on the site. Swap in Ethan's own shots by
+  // replacing the files.
   photos: {
     skyline: {
-      dusk: "beyond/seattle-dusk.webp", day: "beyond/seattle-day.webp",
+      dusk: "beyond/seattle-dusk.webp",
       alt: "The Seattle skyline and the Space Needle from Kerry Park",
       credits: [
         { what: "Seattle at dusk", by: "Ganapathy Kumar", license: "CC0", href: "https://commons.wikimedia.org/wiki/File:Seattle_skyline_at_night_(Unsplash).jpg" },
-        { what: "Seattle by day", by: "Daniel Schwen", license: "CC BY-SA 4.0", href: "https://commons.wikimedia.org/wiki/File:Seattle_4.jpg" },
       ],
     },
     photography: [{
@@ -238,12 +264,6 @@ export const BEYOND = {
   },
 };
 
-// Creative Commons license deeds, linked from each photo credit.
-export const LICENSES = {
-  "CC0": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "CC BY 2.0": "https://creativecommons.org/licenses/by/2.0/",
-  "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
-};
 
 // Waypoints on the chart. The career runs in order, then the rest of the site.
 //  x / y   position on the chart (% of width / height)
@@ -273,10 +293,8 @@ export const stops = [
     text: "Data pipelines, distributed services, AI evaluation, platform & product.", x: 89, y: 13 },
   { id: "beyond", label: "Beyond work", nav: "Beyond", title: "BEYOND WORK", sub: "PROTECTED AREA", icon: "star", area: "protected", shape: "mountain", noun: "a mountain ridge",
     text: BEYOND.line + ".", x: 89, y: 52 },
-  { id: "about", label: "About", nav: "About", title: "ABOUT", sub: "BIO & PRINCIPLES", icon: "card", shape: "page", noun: "a page",
-    text: PROFILE.summaryShort, x: 86, y: 79 },
   { id: "contact", label: "Contact", nav: "Contact", title: "CONTACT", sub: "GO AHEAD", icon: "tower", shape: "envelope", noun: "an envelope",
-    text: "Say hi on LinkedIn.", x: 72, y: 93 },
+    text: "Email is the quickest way to reach me.", x: 78, y: 82 },
 ];
 
 // Short phrases the hero headline cycles through (taken from Ethan's own lines).

@@ -65,10 +65,7 @@ export const SHAPES = {
     [[-1, .7], [-.55, -.1], [-.32, .22], [.12, -.7], [.62, .12], [.8, -.1], [1, .7], [-1, .7]],
     circle(.62, -.68, .2, 14),
   ],
-  page: [
-    [[-.68, -.95], [.36, -.95], [.68, -.62], [.68, .95], [-.68, .95], [-.68, -.95]],
-    [[-.42, -.45], [.42, -.45]], [[-.42, -.12], [.42, -.12]], [[-.42, .21], [.42, .21]], [[-.42, .54], [.14, .54]],
-  ],
+
   envelope: [
     [[-.95, -.62], [.95, -.62], [.95, .62], [-.95, .62], [-.95, -.62]],
     [[-.95, -.62], [0, .08], [.95, -.62]],
@@ -119,8 +116,8 @@ export function sampleShape(name, count) {
 // Any other figure breathes: it swells and settles by about 2% every 3 s or so.
 export const MOTION = {
   equalizer([x, y, bar], dt) {
-    const beat = .5 + .5 * Math.sin(dt * (.05 + bar * .0083) + bar * 2.4);
-    const swell = .72 + .28 * Math.sin(dt * .021 + bar * 1.3);
+    const beat = .5 + .5 * Math.sin(dt * (.028 + bar * .0046) + bar * 2.4);
+    const swell = .72 + .28 * Math.sin(dt * .013 + bar * 1.3);
     const level = .38 + .72 * beat * swell; // share of the bar's resting height
     return [x, EQ_FLOOR - (EQ_FLOOR - y) * level, null];
   },

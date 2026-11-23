@@ -4,7 +4,6 @@ import { ChartEngine } from "./engine.js";
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const subscribeMotion = (cb) => { reducedMotion.addEventListener("change", cb); return () => reducedMotion.removeEventListener("change", cb); };
-const photo = (file) => `${import.meta.env.BASE_URL}${file}`;
 
 // ---- map symbols for the waypoints -------------------------------------------------
 function WaypointIcon({ type }) {
@@ -20,7 +19,6 @@ function WaypointIcon({ type }) {
     target: <><circle cx="16" cy="16" r="9" {...s} /><circle cx="16" cy="16" r="3.2" fill="currentColor" /></>,
     letter: <><circle cx="16" cy="16" r="10.5" {...s} /><path d="M19.5 11.5h-6.5v9h6.5M13 16h5" {...s} /></>,
     star: <path d="M16 5.5c.9 6.1 2.9 8.6 10.5 10.5-7.6 1.9-9.6 4.4-10.5 10.5-.9-6.1-2.9-8.6-10.5-10.5 7.6-1.9 9.6-4.4 10.5-10.5z" {...s} />,
-    card: <><rect x="7" y="9.5" width="18" height="13" rx="1.5" {...s} /><path d="M10.5 13.5h11M10.5 17h11M10.5 20h7" {...s} /></>,
     tower: <><path d="M16 12.5L11 26M16 12.5L21 26M12.6 21.5h6.8" {...s} /><circle cx="16" cy="11" r="1.8" fill="currentColor" /><path d="M11 7.5a7 7 0 000 7M21 7.5a7 7 0 010 7M8 5a11 11 0 000 12M24 5a11 11 0 010 12" {...s} strokeWidth="1.5" /></>,
   };
   return <svg viewBox="0 0 32 32" aria-hidden="true">{icons[type] ?? icons.target}</svg>;
@@ -82,20 +80,17 @@ function ScatterHeadline({ phrases, still }) {
 export function ChartHero() {
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
-  const pointerRef = useRef(null);
-  const pointerLabelRef = useRef(null);
-  const statsRef = useRef(null);
   const engineRef = useRef(null);
   const reduced = useSyncExternalStore(subscribeMotion, () => reducedMotion.matches);
   const [playing, setPlaying] = useState(!reduced);
-  const [mode, setMode] = useState("route");
+  const [mode, setMode] = useState("free");
   const [active, setActive] = useState(null);
 
   useLayoutEffect(() => {
     const markers = [...stageRef.current.querySelectorAll("[data-marker]")];
     const engine = new ChartEngine({
       canvas: canvasRef.current, stage: stageRef.current, markers,
-      pointerEl: pointerRef.current, pointerLabelEl: pointerLabelRef.current, statsEl: statsRef.current, onActive: setActive,
+      onActive: setActive,
     });
     engineRef.current = engine;
     if (import.meta.env.DEV) window.__chart = engine; // dev-only: lets tests step the simulation
@@ -110,7 +105,7 @@ export function ChartHero() {
     ? { title: stop.label, text: stop.text }
     : mode === "route"
       ? { title: "Flying the route", text: "The swarm follows the light along the career route and combines into a new shape at each stop." }
-      : { title: "Free flight", text: "The swarm follows your pointer. Hover a waypoint to make it combine into that stop's shape." };
+      : { title: "Free flight", text: "The swarm roams the chart and scatters from your pointer. Hover a waypoint to make it combine into that stop's shape." };
 
   function followRoute() {
     setPlaying(true);
@@ -124,7 +119,6 @@ export function ChartHero() {
       onPointerLeave={() => engineRef.current?.setPointer(null)}>
       <div className="chart-stage" ref={stageRef}>
         <canvas ref={canvasRef} aria-hidden="true" />
-        <p className="chart-pointer" aria-hidden="true"><span ref={pointerLabelRef}>Swarm</span> <b ref={pointerRef}>—</b></p>
         <ol className="chart-waypoints" aria-label="Career route">
           {stops.map((s, index) => {
             const row = Math.floor(index / 3), col = row % 2 ? 2 - (index % 3) : index % 3;
@@ -147,7 +141,6 @@ export function ChartHero() {
         <h1 id="hero-title" className="sr-only">{PROFILE.name}: {PROFILE.headline}</h1>
         <ScatterHeadline phrases={HERO_PHRASES} still={reduced || !playing} />
         <div className="hero-intro">
-          <img className="hero-avatar" src={photo("ethan-avatar.webp")} width="480" height="480" alt="Portrait of Ethan Wang" />
           <div>
             <p><strong>I’m {PROFILE.name}.</strong> {PROFILE.summary}</p>
             <div className="hero-actions">
@@ -165,7 +158,6 @@ export function ChartHero() {
           <button type="button" aria-pressed={mode === "free"} onClick={() => { setMode("free"); setPlaying(true); }}>Free flight</button>
         </div>
         <p className="chart-caption" aria-live="polite"><strong>{caption.title}.</strong> {caption.text}</p>
-        <p className="chart-stats" ref={statsRef} aria-hidden="true">— agents</p>
       </div>
     </section>
   );

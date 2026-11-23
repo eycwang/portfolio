@@ -21,13 +21,13 @@ const TAU = Math.PI * 2;
 const SAMPLES_PER_LEG = 22;
 
 export class ChartEngine {
-  constructor({ canvas, stage, markers, pointerEl, pointerLabelEl, statsEl, onActive }) {
-    Object.assign(this, { canvas, stage, markers, pointerEl, pointerLabelEl, statsEl, onActive });
+  constructor({ canvas, stage, markers, onActive }) {
+    Object.assign(this, { canvas, stage, markers, onActive });
     this.ink = canvas.getContext("2d");
     this.backdrop = document.createElement("canvas");
     this.bink = this.backdrop.getContext("2d");
     this.flock = new Flock();
-    this.mode = "route";
+    this.mode = "free"; // the page opens in free flight; "Fly the route" switches over
     this.playing = false;
     this.visible = true;
     this.pointer = null;
@@ -46,13 +46,10 @@ export class ChartEngine {
     this.tick = this.tick.bind(this);
     this.fit = this.fit.bind(this);
     this.schedule = this.schedule.bind(this);
-    this.restyle = this.restyle.bind(this);
     this.sizeObserver = new ResizeObserver(this.fit);
     this.sizeObserver.observe(stage);
     this.viewObserver = new IntersectionObserver(([entry]) => { this.visible = entry.isIntersecting; this.schedule(); });
     this.viewObserver.observe(stage);
-    this.themeObserver = new MutationObserver(this.restyle);
-    this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     document.addEventListener("visibilitychange", this.schedule);
     this.readColors();
     this.fit();
@@ -116,7 +113,6 @@ export class ChartEngine {
     cancelAnimationFrame(this.frame);
     this.sizeObserver.disconnect();
     this.viewObserver.disconnect();
-    this.themeObserver.disconnect();
     document.removeEventListener("visibilitychange", this.schedule);
   }
 
@@ -206,7 +202,8 @@ export class ChartEngine {
     }
   }
 
-  shapeSize() { return (this.narrow ? 40 : 66) * this.scale; }
+  // phones get figures sized to the screen, so the icon stays legible
+  shapeSize() { return this.narrow ? Math.max(34, Math.min(46, this.width * .1)) : 66 * this.scale; }
 
   /** Where the swarm holds for a waypoint: the nearby spot with the most open space around it. */
   holdFor(p) {
@@ -228,31 +225,25 @@ export class ChartEngine {
       }
       return best;
     };
+    const covers = (x, y) => {
+      const l = x - size * 1.08, r = x + size * 1.08, t = y - size * 1.08, b = y + size + 36 * S;
+      return this.obstacles.some((o) => o.l < r && l < o.r && o.t < b && t < o.b);
+    };
     let pick = null, score = -Infinity;
-    for (const reach of [1.05, 1.4, 1.8, 2.3, 2.9]) {
-      for (let k = 0; k < 8; k += 1) {
-        const a = k / 8 * TAU + .2;
+    for (const reach of [1.05, 1.4, 1.8, 2.3, 2.9, 3.6, 4.4]) {
+      for (let k = 0; k < 12; k += 1) {
+        const a = k / 12 * TAU + .2;
         const x = p.x + Math.cos(a) * need * reach * 1.25, y = p.y + Math.sin(a) * need * reach;
         if (!fits(x, y)) continue;
         // prefer close spots: a little penalty for reaching further out
-        const c = Math.min(clearance(x, y), need * 2.2) - reach * 4;
+        const c = Math.min(clearance(x, y), need * 2.2) - reach * 4 - (covers(x, y) ? 1000 : 0);
         if (c > score) { score = c; pick = { x, y }; }
       }
     }
     return pick ?? { x: Math.min(Math.max(p.x, size * 1.4), W - size * 1.4), y: Math.min(Math.max(p.y + need, size * 1.3), H - size * 1.4) };
   }
 
-  coords(x, y) {
-    const lon = CHART_GEO.west + (x / this.width) * (CHART_GEO.east - CHART_GEO.west);
-    const lat = CHART_GEO.north - (y / this.height) * (CHART_GEO.north - CHART_GEO.south);
-    const fmt = (v, pos, neg) => {
-      const a = Math.abs(v), deg = Math.floor(a), min = (a - deg) * 60;
-      return `${deg}°${min.toFixed(1).padStart(4, "0")}'${v >= 0 ? pos : neg}`;
-    };
-    return `${fmt(lat, "N", "S")} ${fmt(lon, "E", "W")}`;
-  }
-
-  // ---- theme --------------------------------------------------------------------
+  // ---- colours -------------------------------------------------------------------
   readColors() {
     const cs = getComputedStyle(this.stage);
     const fallback = { "--map": "#0d2345", "--terrain": "#173a6c", "--contour": "rgba(122,162,224,.28)", "--ice": "#6e9ee6", "--grid": "rgba(190,210,240,.16)",
@@ -261,16 +252,9 @@ export class ChartEngine {
     this.colors = {
       map: v("--map"), terrain: v("--terrain"), contour: v("--contour"), ice: v("--ice"), grid: v("--grid"),
       muted: v("--muted"), signal: v("--signal"), light: v("--route-light"), particle: v("--particle"),
-      glow: document.documentElement.dataset.theme !== "light",
-      shade: { light: "rgba(19, 33, 59, .16)", contrast: "rgba(0, 0, 0, 0)" }[document.documentElement.dataset.theme] ?? "rgba(0, 4, 16, .36)",
+      glow: true,
+      shade: "rgba(0, 4, 16, .36)",
     };
-  }
-
-  restyle() {
-    if (!this.stage.isConnected) return;
-    this.readColors();
-    this.drawBackdrop();
-    this.paint();
   }
 
   // ---- backdrop: chart paper, terrain, grid, airspace -------------------------------
@@ -326,24 +310,20 @@ export class ChartEngine {
     b.stroke();
     b.restore();
 
-    // lat/long grid with tick marks and labels
+    // lat/long grid with tick marks
     b.save();
     b.strokeStyle = c.grid;
-    b.fillStyle = c.muted;
     b.lineWidth = 1;
-    b.font = `600 ${Math.max(10, 11 * S)}px "Barlow Condensed", sans-serif`;
     const lonX = (lon) => (lon - CHART_GEO.west) / (CHART_GEO.east - CHART_GEO.west) * W;
     const latY = (lat) => (CHART_GEO.north - lat) / (CHART_GEO.north - CHART_GEO.south) * H;
-    for (const [lon, text] of [[-122.5, "122°30'W"], [-122, "122°00'W"]]) {
+    for (const lon of [-122.5, -122]) {
       const x = lonX(lon);
       b.beginPath(); b.moveTo(x, 0); b.lineTo(x, H); b.stroke();
       for (let y = 12; y < H; y += 22) { b.beginPath(); b.moveTo(x - 3, y); b.lineTo(x + 3, y); b.stroke(); }
-      b.fillText(text, x + 6, 16);
     }
     const y = latY(47.5);
     b.beginPath(); b.moveTo(0, y); b.lineTo(W, y); b.stroke();
     for (let x = 10; x < W; x += 22) { b.beginPath(); b.moveTo(x, y - 3); b.lineTo(x, y + 3); b.stroke(); }
-    b.fillText("47°30'N", 6, y - 6);
     b.restore();
 
     // airspace decorations around special waypoints
@@ -408,7 +388,25 @@ export class ChartEngine {
   setActive(index) {
     if (index === this.active) return;
     this.active = index;
+    this.dimUnder(index);
     this.onActive?.(index);
+  }
+
+  /** While a figure is held, fade the other waypoint labels it sits on, so it reads whole. */
+  dimUnder(index) {
+    const hold = index === null ? null : this.holds[index];
+    const size = this.shapeSize(), box = this.canvas.getBoundingClientRect();
+    const l = hold && hold.x - size * 1.12, r = hold && hold.x + size * 1.12, t = hold && hold.y - size * 1.12, b = hold && hold.y + size + 38 * this.scale;
+    this.markers.forEach((marker, k) => {
+      const el = marker.closest(".waypoint");
+      if (!el) return;
+      let covered = false;
+      if (hold && k !== index) {
+        const w = el.getBoundingClientRect(), wl = w.left - box.left, wt = w.top - box.top;
+        covered = wl < r && l < wl + w.width && wt < b && t < wt + w.height;
+      }
+      el.toggleAttribute("data-dim", covered);
+    });
   }
 
   formAt(index) {
@@ -510,13 +508,6 @@ export class ChartEngine {
       return d1;
     });
     this.rings = this.rings.map((r) => ({ ...r, t: r.t + STEP })).filter((r) => r.t < 1.4);
-
-    if (t % 15 === 0 && this.statsEl) this.statsEl.textContent = `${flock.n} agents, ${Math.round(flock.order * 100)}% aligned`;
-    if (t % 6 === 0 && this.pointerEl) {
-      const at = this.pointer ?? flock.centroid();
-      this.pointerEl.textContent = this.coords(at.x, at.y);
-      if (this.pointerLabelEl) this.pointerLabelEl.textContent = this.pointer ? "Pointer" : "Swarm";
-    }
   }
 
   // ---- drawing --------------------------------------------------------------------------
@@ -637,7 +628,12 @@ export class ChartEngine {
       ink.letterSpacing = "1.5px";
       ink.fillStyle = c.signal;
       ink.textAlign = "center";
-      ink.fillText(`${stops[this.active].noun} in the hold`.toUpperCase(), f.cx, f.cy + f.size + 26 * S);
+      const caption = `${stops[this.active].noun} in the hold`.toUpperCase(), cy = f.cy + f.size + 26 * S;
+      ink.strokeStyle = c.map;
+      ink.lineWidth = 5;
+      ink.lineJoin = "round";
+      ink.strokeText(caption, f.cx, cy);
+      ink.fillText(caption, f.cx, cy);
       ink.restore();
     }
   }
